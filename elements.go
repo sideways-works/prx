@@ -301,8 +301,8 @@ func Fact(label Value, value ...Node) Node {
 	return el(TypeFact, Props{Text: new(label)}, value...)
 }
 
-// Markdown is text in Markdown, as a project's README: headings,
-// paragraphs, lists, code and links, never HTML.
+// Markdown is text in Markdown, as a project's README, rendered as GitHub
+// renders it, with GitHub's allowlist of HTML.
 func Markdown(label Value, text Value) Node {
 	return el(TypeMarkdown, Props{Text: new(label), Value: new(text)})
 }
