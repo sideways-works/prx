@@ -307,6 +307,20 @@ func Markdown(label Value, text Value) Node {
 	return el(TypeMarkdown, Props{Text: new(label), Value: new(text)})
 }
 
+// Embed draws one of the extension's own elements, from the module it
+// ships, handed data as its data attribute: what a description can't
+// draw, such as a graph to pan and zoom. label names it for a screen
+// reader and stands for it in the terminal.
+func Embed(element string, label Value, data string) Node {
+	return el(TypeEmbed, Props{Name: element, Text: new(label), Value: new(Plain(data))})
+}
+
+// Meter is a share of a whole as a bar, filled to fill of of; label
+// reads it out, as "64 of 359 ran".
+func Meter(label Value, fill, of float64) Node {
+	return el(TypeMeter, Props{Text: new(label), Fill: fill, Of: of})
+}
+
 // Radios are choices of which one is taken, each with its hint.
 func Radios(name string, legend Value, value string, options ...Option) Node {
 	return el(TypeRadios, Props{Name: name, Text: new(legend), Value: new(Plain(value)), Options: options})

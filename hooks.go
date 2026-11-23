@@ -203,7 +203,7 @@ func UseDependency[T any](ctx context.Context) T {
 	switch {
 	case s == nil:
 		misusef("UseDependency[%s] outside a page", t)
-	case s.where == Browser || !serverCode(ctx):
+	case s.where == Browser || (!serverCode(ctx) && !s.plain):
 		misusef("UseDependency[%s] outside a UseServer body or a server function", t)
 	case s.deps == nil:
 		misusef("UseDependency[%s]: nothing provides dependencies", t)

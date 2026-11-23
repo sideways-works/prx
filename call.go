@@ -81,6 +81,10 @@ type Runtime struct {
 	App     Component
 	Locales fs.FS
 	Deps    Dependencies
+	// PlainCalls says the server functions run as plain calls, as a test
+	// runs the source no plugin build wrapped: what they ask of
+	// UseDependency is served while the server renders.
+	PlainCalls bool
 
 	once  sync.Once
 	pages []PageDef
@@ -177,7 +181,7 @@ func (r *Runtime) session(ctx context.Context, c Call, host Host) (*session, err
 	}
 
 	s := newSession(ctx, p, Server, Env{Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At})
-	s.host, s.deps = host, r.Deps
+	s.host, s.deps, s.plain = host, r.Deps, r.PlainCalls
 	s.loadCells(c.State)
 	s.loadData(c.Data, c.DataErrors)
 
@@ -284,7 +288,7 @@ func (r *Runtime) read(ctx context.Context, c Call, host Host) Answer {
 // gateway checked the caller holds what it requires, as a read's access.
 func (r *Runtime) callServer(ctx context.Context, c Call, host Host, f serverEntry) Answer {
 	s := newSession(ctx, PageDef{Name: c.Page}, Server, Env{Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At})
-	s.host, s.deps = host, r.Deps
+	s.host, s.deps, s.plain = host, r.Deps, r.PlainCalls
 
 	if f.requires != "" {
 		s.checked[f.requires] = true

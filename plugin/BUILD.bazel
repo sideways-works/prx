@@ -22,7 +22,10 @@ go_library(
 
 go_test(
     name = "plugin_test",
-    srcs = ["deps_test.go"],
+    srcs = [
+        "deps_test.go",
+        "describe_test.go",
+    ],
     deps = [
         ":plugin",
         "//prx",

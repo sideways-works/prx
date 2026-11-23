@@ -68,6 +68,9 @@ func NewKit(app prx.Component, host HostFunc, secrets Secrets, opts ...Option) (
 		return nil, err
 	}
 
+	// a test runs its server functions as plain calls, unwrapped
+	p.Runtime.PlainCalls = true
+
 	return &Kit{Plugin: p, Host: host}, nil
 }
 

@@ -28,7 +28,7 @@ var regions = map[Type]bool{
 	TypeSplit: true, TypePanel: true, TypeMarkdown: true, TypeFacts: true, TypeChart: true, TypeEmpty: true,
 	TypeLoading: true, TypeSkeleton: true, TypeTitle: true, TypeHeading: true, TypePara: true, TypeCallout: true,
 	TypeHeader: true, TypeSpark: true, TypeBars: true, TypeImage: true, TypeTiles: true, TypeCard: true,
-	TypeTab: true,
+	TypeTab: true, TypeEmbed: true, TypeMeter: true,
 }
 
 // markStale is shown with the parts next will change marked stale, each

@@ -143,7 +143,12 @@ func (p *Plugin) Describe() ([]byte, error) {
 		return nil, err
 	}
 
-	d["ui"] = described
+	ui, err := withBase(described, d["ui"])
+	if err != nil {
+		return nil, err
+	}
+
+	d["ui"] = ui
 
 	out, err := json.Marshal(d)
 	if err != nil {
@@ -165,4 +170,37 @@ func (p *Plugin) handle(call string, in []byte) ([]byte, error) {
 	}
 
 	return h(call, in)
+}
+
+// withBase is the described pages' part of describe, with what Describe's
+// own ui object adds to it, such as the module of the elements a page
+// embeds; the pages' own fields win.
+func withBase(described prx.Described, base any) (any, error) {
+	raw, ok := base.(json.RawMessage)
+	if !ok {
+		return described, nil
+	}
+
+	var extra map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &extra); err != nil {
+		return nil, fmt.Errorf("plugin: the ui of describe isn't an object: %w", err)
+	}
+
+	own, err := json.Marshal(described)
+	if err != nil {
+		return nil, fmt.Errorf("plugin: describe: %w", err)
+	}
+
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(own, &out); err != nil {
+		return nil, fmt.Errorf("plugin: describe: %w", err)
+	}
+
+	for k, v := range extra {
+		if _, set := out[k]; !set {
+			out[k] = v
+		}
+	}
+
+	return out, nil
 }

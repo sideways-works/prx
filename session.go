@@ -48,6 +48,8 @@ type session struct {
 	ctx   context.Context //nolint:containedctx // the page's own: it ends when the page closes
 	host  Host
 	deps  Dependencies
+	// plain: server functions run unwrapped, as in a test of the source
+	plain bool
 	// hostFn is a server run's host: any page it serves now.
 	hostFn func() Host
 
