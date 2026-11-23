@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "plugin",
+    srcs = [
+        "deps.go",
+        "init.go",
+        "init_js.go",
+        "kit.go",
+        "native.go",
+        "plugin.go",
+    ],
+    importpath = "github.com/sideways-works/piperun/prx/plugin",
+    visibility = ["//visibility:public"],
+    # the client is the native build's alone; a dependency the browser's
+    # leaves unused costs nothing
+    deps = [
+        "//prx",
+        "//prx/piperun",
+    ],  # keep
+)
+
+go_test(
+    name = "plugin_test",
+    srcs = ["deps_test.go"],
+    deps = [
+        ":plugin",
+        "//prx",
+    ],
+)
