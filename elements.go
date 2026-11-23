@@ -264,6 +264,12 @@ func Command(label Value, choices ...Option) Node {
 	return el(TypeCommand, Props{Text: new(label), Options: choices})
 }
 
+// File is a file's path above what it holds, each choice a form of it to
+// copy, such as its content and a command that writes it.
+func File(path Value, choices ...Option) Node {
+	return el(TypeCommand, Props{Text: new(path), Options: choices, Tone: "file"})
+}
+
 // Copy is a button that copies value, named label for readers.
 func Copy(value string, label Value) Node {
 	return el(TypeCopy, Props{Arg: value, Text: new(label)})
