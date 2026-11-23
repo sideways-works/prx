@@ -302,7 +302,8 @@ func Fact(label Value, value ...Node) Node {
 }
 
 // Markdown is text in Markdown, as a project's README, rendered as GitHub
-// renders it, with GitHub's allowlist of HTML.
+// renders it, with GitHub's allowlist of HTML. With a label it is a framed
+// document; without one it reads as words of the page, inline in a [Para].
 func Markdown(label Value, text Value) Node {
 	return el(TypeMarkdown, Props{Text: new(label), Value: new(text)})
 }
