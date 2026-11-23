@@ -273,3 +273,51 @@ func TestTheClientNamesTheRepository(t *testing.T) {
 		}
 	}
 }
+
+func widePage(c *prx.Ctx) prx.Node {
+	reach := piperun.Wide(c.Prop("reach"))
+
+	keep := prx.UseServer(c, func(ctx context.Context) error {
+		return piperun.From(ctx).State.PutWide(ctx, reach, "settings", map[string]string{"bucket": "b"})
+	})
+	drop := prx.UseServer(c, func(ctx context.Context) error {
+		return piperun.From(ctx).State.DeleteWide(ctx, reach, "settings")
+	})
+	read := prx.UseServer(c, func(ctx context.Context) error {
+		_, err := piperun.From(ctx).State.GetWide(ctx, reach, "settings")
+
+		return err
+	})
+
+	return prx.Stack(
+		prx.Button(prx.Plain("keep"), prx.OnClick(keep)).Keyed("keep"),
+		prx.Button(prx.Plain("drop"), prx.OnClick(drop)).Keyed("drop"),
+		prx.Button(prx.Plain("read"), prx.OnClick(read)).Keyed("read"),
+	)
+}
+
+// A wide record's calls name its reach in the call, so a gateway that
+// knows none refuses them rather than taking them for a repository's.
+func TestTheClientNamesAWideRecordsReach(t *testing.T) {
+	rt := &prx.Runtime{App: func(*prx.Ctx) prx.Node { return prx.Pages(prx.Page("p", "viewer", widePage)) }, Deps: clientDeps{}}
+
+	var calls []prx.HostCall
+
+	host := viewerHost{tenant: "acme", calls: &calls}
+
+	for _, reach := range []piperun.Wide{piperun.InstallWide, piperun.TenantWide} {
+		page := prx.Call{Page: "p", Props: map[string]string{"reach": string(reach)}}
+		a := call(t, rt, page, host)
+
+		for key, want := range map[string]string{"root/keep": ".put", "root/drop": ".delete", "root/read": ".get"} {
+			calls = nil
+			e := prx.Input{Key: key, Action: "@click"}
+			page.State, page.Data, page.Event = a.State, a.Data, &e
+			call(t, rt, page, host)
+
+			if len(calls) == 0 || calls[0].Call != "state."+string(reach)+want || calls[0].Key != "settings" || calls[0].Repo != "" {
+				t.Errorf("%s for %s went %+v", key, reach, calls)
+			}
+		}
+	}
+}

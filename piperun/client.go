@@ -169,6 +169,45 @@ func (State) Delete(ctx context.Context, repo, key string) error {
 	return write(ctx, prx.HostCall{Call: "state.delete", Repo: repo, Key: key}, nil)
 }
 
+// Wide is how far a record reaches beyond one repository: the whole
+// install, or the viewer's tenant. Any page of the extension reads it;
+// only an admin of that reach writes it, through a server function, and
+// piperun records each write. It isn't for secrets.
+type Wide string
+
+// The reaches of a wide record.
+const (
+	// InstallWide is the whole install's record, which an install admin writes.
+	InstallWide Wide = "install"
+	// TenantWide is the viewer's tenant's record, which its admin writes.
+	TenantWide Wide = "tenant"
+)
+
+// GetWide is the record at key of the install or the viewer's tenant; a
+// key with none is a zero record.
+func (State) GetWide(ctx context.Context, w Wide, key string) (Record, error) {
+	var r Record
+
+	return r, ask(ctx, prx.HostCall{Call: "state." + string(w) + ".get", Key: key}, &r)
+}
+
+// PutWide writes value, as JSON, at key of the install or the viewer's
+// tenant.
+func (State) PutWide(ctx context.Context, w Wide, key string, value any) error {
+	raw, err := body(value)
+	if err != nil {
+		return err
+	}
+
+	return write(ctx, prx.HostCall{Call: "state." + string(w) + ".put", Key: key, Body: raw}, nil)
+}
+
+// DeleteWide removes the record at key of the install or the viewer's
+// tenant.
+func (State) DeleteWide(ctx context.Context, w Wide, key string) error {
+	return write(ctx, prx.HostCall{Call: "state." + string(w) + ".delete", Key: key}, nil)
+}
+
 // Blobs is the extension's records in the blob store.
 type Blobs struct{}
 
