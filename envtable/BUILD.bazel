@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "envtable",
+    srcs = ["envtable.go"],
+    importpath = "github.com/sideways-works/piperun/prx/envtable",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "envtable_test",
+    srcs = ["envtable_test.go"],
+    deps = [":envtable"],
+)
