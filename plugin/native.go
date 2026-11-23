@@ -60,7 +60,12 @@ type Plugin struct {
 // New makes the app ready, checking its options and its dependency graph
 // without building anything.
 func New(app prx.Component, opts ...Option) (*Plugin, error) {
-	return newWith(app, fileSecrets(SecretsAt), opts...)
+	dir := SecretsAt
+	if d := os.Getenv(SecretsEnv); d != "" {
+		dir = d
+	}
+
+	return newWith(app, fileSecrets(dir), opts...)
 }
 
 func newWith(app prx.Component, secrets Secrets, opts ...Option) (*Plugin, error) {

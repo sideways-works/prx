@@ -87,4 +87,8 @@ type Secrets interface {
 // SecretsAt is where the sandbox puts the approved secrets, a file each.
 const SecretsAt = "/piperun/secrets"
 
+// SecretsEnv, when set, names the directory of the approved secrets in
+// place of SecretsAt: a plugin running without a sandbox has no SecretsAt.
+const SecretsEnv = "PIPERUN_SECRETS"
+
 var errCall = errors.New("plugin")
