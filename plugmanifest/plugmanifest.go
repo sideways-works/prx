@@ -1,0 +1,164 @@
+// Package plugmanifest is piperun's part of a plugin's manifest.yaml: the
+// keys plugkit leaves to the product, each with its check, and the types
+// piperun reads them into. Pass Extensions to plugkit's manifest.ParseWith,
+// repository.Options, store.Store, build and bundle; read the kept keys
+// from Manifest.Extra with Read.
+package plugmanifest
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// The keys piperun owns.
+const (
+	KeyLogo        = "logo"
+	KeyColor       = "color"
+	KeySpec        = "spec"
+	KeySchemas     = "schemas"
+	KeyAckTimeout  = "ack_timeout"
+	KeyPermissions = "permissions"
+)
+
+// EntryKeys are the keys of piperun's a repository manifest's entry may set.
+var EntryKeys = []string{KeyLogo, KeyColor} //nolint:gochecknoglobals // a list to read
+
+// KindMeta is a plugin of schemas alone.
+const KindMeta = "meta"
+
+// ErrManifest is a manifest piperun refuses.
+var ErrManifest = errors.New("manifest")
+
+// Extensions are piperun's keys with their checks, as plugkit's
+// manifest.Extensions takes them; any other key plugkit doesn't read is
+// refused with its line.
+func Extensions() map[string]func(*yaml.Node) error {
+	return map[string]func(*yaml.Node) error{
+		KeyLogo:        func(n *yaml.Node) error { _, err := logoOf(n); return err },
+		KeyColor:       func(n *yaml.Node) error { _, err := colorOf(n); return err },
+		KeySpec:        func(n *yaml.Node) error { _, err := SpecJSON(n); return err },
+		KeySchemas:     func(n *yaml.Node) error { _, err := schemasOf(n); return err },
+		KeyAckTimeout:  func(n *yaml.Node) error { _, err := ackTimeoutOf(n); return err },
+		KeyPermissions: func(n *yaml.Node) error { _, err := permissionsOf(n); return err },
+	}
+}
+
+// Keys are piperun's keys, sorted.
+func Keys() []string { return slices.Sorted(maps.Keys(Extensions())) }
+
+// Values are piperun's keys of one manifest, read.
+type Values struct {
+	Logo  Logo
+	Color Color
+	// Spec is the kind's own settings as JSON; nil when there are none.
+	Spec        json.RawMessage
+	Schemas     map[string]Schema
+	AckTimeout  string
+	Permissions []Permission
+}
+
+// Read reads piperun's keys of extra, a manifest's Extra, and checks what
+// the key checks leave: schemas and ack_timeout belong to a plugin of kind
+// meta, and a color holds its themes' inks (ErrColor when it alone fails).
+func Read(kind string, extra map[string]yaml.Node) (Values, error) {
+	var (
+		v   Values
+		bad []string
+	)
+
+	read := func(key string, f func(*yaml.Node) error) {
+		n, ok := extra[key]
+		if !ok {
+			return
+		}
+
+		if err := f(&n); err != nil {
+			bad = append(bad, fmt.Sprintf("line %d: %s: %v", n.Line, key, err))
+		}
+	}
+
+	read(KeyLogo, func(n *yaml.Node) (err error) { v.Logo, err = logoOf(n); return })
+	read(KeyColor, func(n *yaml.Node) (err error) { v.Color, err = colorOf(n); return })
+	read(KeySpec, func(n *yaml.Node) (err error) { v.Spec, err = SpecJSON(n); return })
+	read(KeySchemas, func(n *yaml.Node) (err error) { v.Schemas, err = schemasOf(n); return })
+	read(KeyAckTimeout, func(n *yaml.Node) (err error) { v.AckTimeout, err = ackTimeoutOf(n); return })
+	read(KeyPermissions, func(n *yaml.Node) (err error) { v.Permissions, err = permissionsOf(n); return })
+
+	if kind != KindMeta && (len(v.Schemas) > 0 || v.AckTimeout != "") {
+		bad = append(bad, "schemas and ack_timeout belong to a plugin of kind "+KindMeta)
+	}
+
+	if why := v.Color.Refusal(); why != "" {
+		n := extra[KeyColor]
+		if len(bad) == 0 {
+			return Values{}, fmt.Errorf("line %d: %w: %s", n.Line, ErrColor, why)
+		}
+
+		bad = append(bad, fmt.Sprintf("line %d: color: %s", n.Line, why))
+	}
+
+	if len(bad) > 0 {
+		return Values{}, fmt.Errorf("%w: %s", ErrManifest, strings.Join(bad, "; "))
+	}
+
+	return v, nil
+}
+
+// ErrColor is a color its nodes' text and icon wouldn't read on: a value
+// that is wrong, not one a newer piperun might read.
+var ErrColor = errors.New("color")
+
+// EntryRefusal says which keys of a repository manifest's entry piperun
+// doesn't take there, or nil: an entry sets logo and color alone.
+func EntryRefusal(extra map[string]yaml.Node) error {
+	var bad []string
+
+	for _, k := range slices.Sorted(maps.Keys(extra)) {
+		if !slices.Contains(EntryKeys, k) {
+			n := extra[k]
+			bad = append(bad, fmt.Sprintf("line %d: %s: a plugin's own manifest sets it, not its entry", n.Line, k))
+		}
+	}
+
+	if len(bad) > 0 {
+		return fmt.Errorf("%w: %s", ErrManifest, strings.Join(bad, "; "))
+	}
+
+	return nil
+}
+
+// fields walks a mapping's keys, refusing one that isn't among keys.
+func fields(n *yaml.Node, what string, keys []string, each func(k string, v *yaml.Node) error) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: %s", n.Line, what) //nolint:err113 // says what it takes
+	}
+
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+
+		if !slices.Contains(keys, k.Value) {
+			return fmt.Errorf("line %d: field %s not found: it takes %s and %s", k.Line, k.Value, strings.Join(keys[:len(keys)-1], ", "), keys[len(keys)-1]) //nolint:err113 // says what it takes
+		}
+
+		if err := each(k.Value, v); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// scalar is a scalar's value as a string; null is refused.
+func scalar(n *yaml.Node, what string) (string, error) {
+	if n.Kind != yaml.ScalarNode || n.ShortTag() == "!!null" {
+		return "", fmt.Errorf("line %d: %s", n.Line, what) //nolint:err113 // says what it takes
+	}
+
+	return n.Value, nil
+}

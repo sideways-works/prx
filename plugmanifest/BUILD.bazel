@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "plugmanifest",
+    srcs = [
+        "color.go",
+        "logo.go",
+        "meta.go",
+        "plugmanifest.go",
+        "spec.go",
+    ],
+    importpath = "github.com/sideways-works/piperun/prx/plugmanifest",
+    visibility = ["//visibility:public"],
+    deps = ["@in_yaml_go_yaml_v3//:yaml"],
+)
+
+go_test(
+    name = "plugmanifest_test",
+    srcs = [
+        "module_test.go",
+        "plugmanifest_test.go",
+    ],
+    data = [
+        "go.mod",
+        "go.sum",
+    ],
+    deps = [
+        ":plugmanifest",
+        "@in_yaml_go_yaml_v3//:yaml",
+    ],
+)
