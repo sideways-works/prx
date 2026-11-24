@@ -1,4 +1,4 @@
-github.com/sideways-works/plugkit v0.14.0 h1:+wcHZJwhUCW657pCXg+hfa/es4Q4AYTkzo2c7UeJNaQ=
-github.com/sideways-works/plugkit v0.14.0/go.mod h1:kD/L/PAe75jr0nFYNa341MPXEJlQoYF2zk3ncyCWRGw=
+github.com/sideways-works/plugkit v0.15.0 h1:0PwM6s6uaPDo2w+WF6SAqi2W0ScfPPWG55/YiIYD0SY=
+github.com/sideways-works/plugkit v0.15.0/go.mod h1:kD/L/PAe75jr0nFYNa341MPXEJlQoYF2zk3ncyCWRGw=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
