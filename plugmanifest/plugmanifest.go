@@ -25,6 +25,7 @@ const (
 	KeySchemas     = "schemas"
 	KeyAckTimeout  = "ack_timeout"
 	KeyPermissions = "permissions"
+	KeyNativeBuild = "native_build"
 )
 
 // EntryKeys are the keys of piperun's a repository manifest's entry may set.
@@ -47,6 +48,7 @@ func Extensions() manifest.Extensions {
 		KeySchemas:     {Check: func(n *yaml.Node) error { _, err := schemasOf(n); return err }, Files: schemaFiles},
 		KeyAckTimeout:  {Check: func(n *yaml.Node) error { _, err := ackTimeoutOf(n); return err }},
 		KeyPermissions: {Check: func(n *yaml.Node) error { _, err := permissionsOf(n); return err }},
+		KeyNativeBuild: {Check: func(n *yaml.Node) error { _, err := nativeBuildOf(n); return err }},
 	}
 }
 
@@ -87,6 +89,9 @@ type Values struct {
 	Schemas     map[string]Schema
 	AckTimeout  string
 	Permissions []Permission
+	// NativeBuild is a build that compiles for the node it runs on: only
+	// a node of the platform it is for makes it.
+	NativeBuild bool
 }
 
 // Read reads piperun's keys of extra, a manifest's Extra, and checks what
@@ -115,6 +120,7 @@ func Read(kind string, extra map[string]yaml.Node) (Values, error) {
 	read(KeySchemas, func(n *yaml.Node) (err error) { v.Schemas, err = schemasOf(n); return })
 	read(KeyAckTimeout, func(n *yaml.Node) (err error) { v.AckTimeout, err = ackTimeoutOf(n); return })
 	read(KeyPermissions, func(n *yaml.Node) (err error) { v.Permissions, err = permissionsOf(n); return })
+	read(KeyNativeBuild, func(n *yaml.Node) (err error) { v.NativeBuild, err = nativeBuildOf(n); return })
 
 	if kind != KindMeta && (len(v.Schemas) > 0 || v.AckTimeout != "") {
 		bad = append(bad, "schemas and ack_timeout belong to a plugin of kind "+KindMeta)
@@ -187,4 +193,14 @@ func scalar(n *yaml.Node, what string) (string, error) {
 	}
 
 	return n.Value, nil
+}
+
+// nativeBuildOf reads native_build: true or false.
+func nativeBuildOf(n *yaml.Node) (bool, error) {
+	var b bool
+	if n.Kind != yaml.ScalarNode || n.Decode(&b) != nil {
+		return false, fmt.Errorf("line %d: true or false", n.Line) //nolint:err113 // says what it takes
+	}
+
+	return b, nil
 }

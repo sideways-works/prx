@@ -71,8 +71,8 @@ func extra(t *testing.T, text string) map[string]yaml.Node {
 	return out
 }
 
-func TestPiperunOwnsSixKeys(t *testing.T) {
-	want := []string{"ack_timeout", "color", "logo", "permissions", "schemas", "spec"}
+func TestPiperunOwnsSevenKeys(t *testing.T) {
+	want := []string{"ack_timeout", "color", "logo", "native_build", "permissions", "schemas", "spec"}
 	if got := plugmanifest.Keys(); !slices.Equal(got, want) {
 		t.Fatalf("keys %v", got)
 	}
@@ -127,6 +127,10 @@ func TestEachKeysCheck(t *testing.T) {
 		{"permissions", "permissions: [{name: a:b, description: A}, {name: a:b, description: B}]", `"a:b" is named twice`},
 		{"permissions", "permissions: [{name: a:b, description: A, role: admin}]", "field role not found"},
 		{"permissions", "permissions: {name: a:b}", "a list of {name, description, default}"},
+		{"native_build", "native_build: true", ""},
+		{"native_build", "native_build: false", ""},
+		{"native_build", "native_build: yes please", "true or false"},
+		{"native_build", "native_build: [true]", "true or false"},
 	} {
 		err := ext[c.key].Check(value(t, c.text, c.key))
 
@@ -142,7 +146,7 @@ func TestEachKeysCheck(t *testing.T) {
 // Read gives piperun's keys as its types, and refuses schemas and
 // ack_timeout outside a meta plugin.
 func TestReadGivesTheKeysAsPiperunsTypes(t *testing.T) {
-	text := "logo: {dark: dark.svg}\ncolor: transparent\nspec: {port: 8080}\n" +
+	text := "logo: {dark: dark.svg}\ncolor: transparent\nspec: {port: 8080}\nnative_build: true\n" +
 		"permissions: [{name: reports:read, description: Read reports, default: viewer}]\n"
 
 	v, err := plugmanifest.Read("step", extra(t, text))
@@ -151,7 +155,7 @@ func TestReadGivesTheKeysAsPiperunsTypes(t *testing.T) {
 	}
 
 	if v.Logo.ForLight() != "dark.svg" || v.Logo.ForDark() != "dark.svg" || !v.Color.Transparent || string(v.Spec) != `{"port":8080}` ||
-		len(v.Permissions) != 1 || v.Permissions[0].Default != "viewer" {
+		len(v.Permissions) != 1 || v.Permissions[0].Default != "viewer" || !v.NativeBuild {
 		t.Fatalf("%+v", v)
 	}
 
