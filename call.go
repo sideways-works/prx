@@ -22,6 +22,9 @@ const (
 	// HostCells is the host call a server run makes for each change of its
 	// cells, on its source call.
 	HostCells = "page.cells"
+	// ReadShows is the read that asks a page whether it has anything to
+	// show for its props ([PageDef.Shows]); it answers true or false.
+	ReadShows = "ui.shows"
 )
 
 // CallHandler answers one call as a plugin's program does: its name and
@@ -267,6 +270,10 @@ func (r *Runtime) read(ctx context.Context, c Call, host Host) Answer {
 		return Answer{Value: raw, Error: why}
 	}
 
+	if c.Read == ReadShows {
+		return r.shows(ctx, c, host)
+	}
+
 	if f, ok := serverFunc(c.Read); ok {
 		return r.callServer(ctx, c, host, f)
 	}
@@ -305,6 +312,48 @@ func (r *Runtime) callServer(ctx context.Context, c Call, host Host, f serverEnt
 	}
 
 	return Answer{Value: raw}
+}
+
+// shows answers whether a page has anything to show for its props: what
+// its question says, or yes for a page that asks none.
+func (r *Runtime) shows(ctx context.Context, c Call, host Host) Answer {
+	pages, err := r.Pages() //nolint:contextcheck // read once off the root, which reads nothing
+	if err != nil {
+		return Answer{Error: err.Error()}
+	}
+
+	p, err := pageNamed(pages, c.Page)
+	if err != nil {
+		return Answer{Error: err.Error()}
+	}
+
+	yes := true
+
+	if p.shows != nil {
+		s := newSession(ctx, p, Server, Env{Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At})
+		s.host, s.deps, s.plain = host, r.Deps, r.PlainCalls
+
+		if yes, err = askShows(serverContext(ctx, s), p.shows, c.Props); err != nil {
+			return Answer{Error: err.Error()}
+		}
+	}
+
+	return Answer{Value: mustJSON(yes)}
+}
+
+// askShows asks a page's question, a panic in it an error.
+func askShows(ctx context.Context, fn func(context.Context, map[string]string) Future[bool], props map[string]string) (yes bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = recovered(p)
+		}
+	}()
+
+	if props == nil {
+		props = map[string]string{}
+	}
+
+	return fn(ctx, props).Await()
 }
 
 // runServer runs a server function, a panic in it an error.

@@ -24,6 +24,8 @@ type PageDef struct {
 	// for each tab the page doesn't show; zero is the default.
 	PrefetchReads int
 	PrefetchBytes int
+
+	shows func(ctx context.Context, props map[string]string) Future[bool]
 }
 
 // What the browser reads ahead for a hidden tab by default: what its first
@@ -71,6 +73,17 @@ func (p PageDef) Mount(point, slot, title string, titles map[string]string) Page
 	return p
 }
 
+// Shows sets the question piperun asks before it draws the page's link or
+// tab: whether there is anything to show for the mount's props. fn is a
+// server function, run as the viewer; until it answers true, the link or
+// tab stays out. A page drawn in place (build.panel, settings) answers by
+// rendering [None] at its root instead, and its mount follows each render.
+func (p PageDef) Shows(fn func(ctx context.Context, props map[string]string) Future[bool]) PageDef {
+	p.shows = fn
+
+	return p
+}
+
 // Pages is an app's root: its pages. describe reads them off it.
 func Pages(pages ...PageDef) Node {
 	n := el(TypeStack, Props{})
@@ -85,6 +98,8 @@ type PageInfo struct {
 	Access  string            `json:"access"`
 	Actions map[string]string `json:"actions,omitempty"`
 	Writes  []string          `json:"writes,omitempty"`
+	// Asks says the page answers whether it has anything to show ([PageDef.Shows]).
+	Asks bool `json:"asks,omitempty"`
 }
 
 // MayWrite says whether an action's handler may make host calls that
@@ -109,6 +124,9 @@ type MountInfo struct {
 	Title  string            `json:"title"`
 	Slot   string            `json:"slot,omitempty"`
 	Titles map[string]string `json:"titles,omitempty"`
+	// Asks says piperun asks the page whether it has anything to show
+	// before it draws the mount.
+	Asks bool `json:"asks,omitempty"`
 }
 
 // Described is the ui part of a plugin's describe answer.
@@ -166,7 +184,7 @@ func describe(pages []PageDef) Described {
 	d := Described{Reads: Reads(), Functions: Functions(), Requires: Required()}
 
 	for _, p := range pages {
-		info := PageInfo{Name: p.Name, Access: p.Access, Actions: map[string]string{}}
+		info := PageInfo{Name: p.Name, Access: p.Access, Actions: map[string]string{}, Asks: p.shows != nil}
 
 		for _, a := range p.Actions {
 			info.Actions[a.Name] = a.Access
@@ -180,7 +198,11 @@ func describe(pages []PageDef) Described {
 		}
 
 		d.Pages = append(d.Pages, info)
-		d.Mounts = append(d.Mounts, p.Mounts...)
+
+		for _, m := range p.Mounts {
+			m.Asks = info.Asks
+			d.Mounts = append(d.Mounts, m)
+		}
 	}
 
 	return d

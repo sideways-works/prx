@@ -74,6 +74,24 @@ func NewKit(app prx.Component, host HostFunc, secrets Secrets, opts ...Option) (
 	return &Kit{Plugin: p, Host: host}, nil
 }
 
+// Shows asks a page whether it has anything to show for props, as piperun
+// asks before it draws the page's link or tab.
+func (k *Kit) Shows(ctx context.Context, page string, caller prx.Caller, props map[string]string) (bool, error) {
+	p := &KitPage{k: k, call: prx.Call{Page: page, Caller: caller, Props: props, At: time.Unix(1_800_000_000, 0).UTC()}}
+
+	raw, err := p.Read(ctx, prx.ReadShows)
+	if err != nil {
+		return false, err
+	}
+
+	var yes bool
+	if err := json.Unmarshal(raw, &yes); err != nil {
+		return false, fmt.Errorf("plugin: %w", err)
+	}
+
+	return yes, nil
+}
+
 // KitPage is a page the kit opened: what the gateway keeps of it.
 type KitPage struct {
 	k     *Kit
