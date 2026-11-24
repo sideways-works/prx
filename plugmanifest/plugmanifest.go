@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sideways-works/plugkit/manifest"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -35,18 +36,43 @@ const KindMeta = "meta"
 // ErrManifest is a manifest piperun refuses.
 var ErrManifest = errors.New("manifest")
 
-// Extensions are piperun's keys with their checks, as plugkit's
-// manifest.Extensions takes them; any other key plugkit doesn't read is
-// refused with its line.
-func Extensions() map[string]func(*yaml.Node) error {
-	return map[string]func(*yaml.Node) error{
-		KeyLogo:        func(n *yaml.Node) error { _, err := logoOf(n); return err },
-		KeyColor:       func(n *yaml.Node) error { _, err := colorOf(n); return err },
-		KeySpec:        func(n *yaml.Node) error { _, err := SpecJSON(n); return err },
-		KeySchemas:     func(n *yaml.Node) error { _, err := schemasOf(n); return err },
-		KeyAckTimeout:  func(n *yaml.Node) error { _, err := ackTimeoutOf(n); return err },
-		KeyPermissions: func(n *yaml.Node) error { _, err := permissionsOf(n); return err },
+// Extensions are piperun's keys with their checks and the files of the
+// plugin's directory they name, which go into its zip; any other key
+// plugkit doesn't read is refused with its line.
+func Extensions() manifest.Extensions {
+	return manifest.Extensions{
+		KeyLogo:        {Check: func(n *yaml.Node) error { _, err := logoOf(n); return err }, Files: logoFiles},
+		KeyColor:       {Check: func(n *yaml.Node) error { _, err := colorOf(n); return err }},
+		KeySpec:        {Check: func(n *yaml.Node) error { _, err := SpecJSON(n); return err }},
+		KeySchemas:     {Check: func(n *yaml.Node) error { _, err := schemasOf(n); return err }, Files: schemaFiles},
+		KeyAckTimeout:  {Check: func(n *yaml.Node) error { _, err := ackTimeoutOf(n); return err }},
+		KeyPermissions: {Check: func(n *yaml.Node) error { _, err := permissionsOf(n); return err }},
 	}
+}
+
+// logoFiles are a logo's files, its URLs left out.
+func logoFiles(n *yaml.Node) []string {
+	l, err := logoForm(n)
+	if err != nil {
+		return nil
+	}
+
+	return slices.DeleteFunc(l.Files(), LogoURL)
+}
+
+// schemaFiles are each message's schema and its answer's.
+func schemaFiles(n *yaml.Node) []string {
+	s, err := schemasOf(n)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		out = append(out, s[name].Message, s[name].Answer)
+	}
+
+	return out
 }
 
 // Keys are piperun's keys, sorted.

@@ -6,10 +6,30 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sideways-works/plugkit/manifest"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/sideways-works/piperun/prx/plugmanifest"
 )
+
+// logo and schemas name the files they carry, so a zip keeps them; a
+// logo's URL is no file.
+func TestLogosAndSchemasNameTheirFiles(t *testing.T) {
+	const step = "name: x\nkind: step\nprogram: x\nplatforms: [linux/amd64]\n" +
+		"build: {image: \"busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4\", run: [\"true\"]}\n"
+
+	m, err := manifest.ParseWith([]byte(step+"logo: {light: img/l.svg, dark: \"https://cdn.example.com/d.svg\"}\n"), plugmanifest.Extensions())
+	if err != nil || !slices.Equal(m.ExtraFiles, []string{"img/l.svg"}) {
+		t.Fatalf("logo: %v %v", m.ExtraFiles, err)
+	}
+
+	meta := "name: x-meta\nkind: meta\nschemas: {opened: {message: o.json, answer: oa.json}, closed: {message: c.json, answer: ca.json}}\n"
+
+	m, err = manifest.ParseWith([]byte(meta), plugmanifest.Extensions())
+	if err != nil || !slices.Equal(m.ExtraFiles, []string{"c.json", "ca.json", "o.json", "oa.json"}) {
+		t.Fatalf("schemas: %v %v", m.ExtraFiles, err)
+	}
+}
 
 // value is the node of key in a manifest's text.
 func value(t *testing.T, text, key string) *yaml.Node {
@@ -108,7 +128,7 @@ func TestEachKeysCheck(t *testing.T) {
 		{"permissions", "permissions: [{name: a:b, description: A, role: admin}]", "field role not found"},
 		{"permissions", "permissions: {name: a:b}", "a list of {name, description, default}"},
 	} {
-		err := ext[c.key](value(t, c.text, c.key))
+		err := ext[c.key].Check(value(t, c.text, c.key))
 
 		switch {
 		case c.says == "" && err != nil:

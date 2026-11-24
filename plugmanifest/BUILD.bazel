@@ -11,7 +11,10 @@ go_library(
     ],
     importpath = "github.com/sideways-works/piperun/prx/plugmanifest",
     visibility = ["//visibility:public"],
-    deps = ["@in_yaml_go_yaml_v3//:yaml"],
+    deps = [
+        "@com_github_sideways_works_plugkit//manifest",
+        "@in_yaml_go_yaml_v3//:yaml",
+    ],
 )
 
 go_test(
@@ -26,6 +29,7 @@ go_test(
     ],
     deps = [
         ":plugmanifest",
+        "@com_github_sideways_works_plugkit//manifest",
         "@in_yaml_go_yaml_v3//:yaml",
     ],
 )
