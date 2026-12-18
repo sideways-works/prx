@@ -35,7 +35,8 @@ func (c *Ctx) Caller() Caller { return c.p.s.env.Caller }
 // Lang is the page's language.
 func (c *Ctx) Lang() string { return c.p.s.env.Lang }
 
-// Props are what the page's mount tells it about its record.
+// Props are what the page's mount tells it about its record: those the
+// page takes ([PageDef.Takes]), no other.
 func (c *Ctx) Props() map[string]string { return c.p.s.env.Props }
 
 // Prop is one of the page's props.

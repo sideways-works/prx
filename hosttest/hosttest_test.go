@@ -22,14 +22,15 @@ var grants = map[hosttest.Viewer][]string{
 type kitHost struct{}
 
 type kitPage struct {
-	as   hosttest.Viewer
-	page *plugin.KitPage
-	tree prx.Node
+	as    hosttest.Viewer
+	page  *plugin.KitPage
+	tree  prx.Node
+	takes []string
 }
 
 func holds(as hosttest.Viewer, access string) bool { return slices.Contains(grants[as], access) }
 
-func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer) (hosttest.Page, bool) {
+func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer, props map[string]string) (hosttest.Page, bool) {
 	tb.Helper()
 
 	host := plugin.HostFunc(func(c prx.HostCall) prx.HostAnswer {
@@ -57,12 +58,38 @@ func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer) (hosttest.Pa
 		return nil, false
 	}
 
-	p, err := kit.Open(tb.Context(), page, prx.Caller{Subject: string(as), Role: string(as)}, "en", nil)
+	takes := pages[i].Props
+
+	p, err := kit.Open(tb.Context(), page, prx.Caller{Subject: string(as), Role: string(as)}, "en", taken(props, takes))
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	return &kitPage{as: as, page: p, tree: p.Last.Tree}, true
+	return &kitPage{as: as, page: p, tree: p.Last.Tree, takes: takes}, true
+}
+
+// taken are the props of props a page takes, as a host passes them.
+func taken(props map[string]string, takes []string) map[string]string {
+	out := map[string]string{}
+
+	for k, v := range props {
+		if slices.Contains(takes, k) {
+			out[k] = v
+		}
+	}
+
+	return out
+}
+
+func (p *kitPage) Props(tb testing.TB, props map[string]string) {
+	tb.Helper()
+
+	a, err := p.page.Props(tb.Context(), taken(props, p.takes))
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	p.tree = a.Tree
 }
 
 func (p *kitPage) Tree() prx.Node { return p.tree }

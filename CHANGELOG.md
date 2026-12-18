@@ -29,3 +29,40 @@ Migrating a host:
   its own board token's role.
 - If you checked a permission's default against the old list, use
   `roles.Holds` with your own.
+
+### Pages declare their props
+
+- `PageDef.Takes(props...)` declares the props a page takes from its
+  mounts. describe lists them on the page and on each of its mounts
+  (`props`), and says the contract's version (`protocol`, `prx.Protocol`,
+  2).
+- The runtime refuses a call that carries a prop its page doesn't take
+  (`prx.ErrProp`): `ui`, `notify`, `source`, `read` and `ui.shows` on the
+  server, `start` and `props` in the worker. A page that declares none
+  takes none.
+- `plugin.KitPage.Props` moves a kit's page to new props.
+- hosttest: `Host.Open` takes the props the mount's point knows, and
+  `Page.Props` moves an open page to new ones. Two new checks: a page gets
+  the props it takes and no other, and new props draw the page anew. The
+  reference plugin has a new page, `record`, which takes `item` and mounts
+  at `record.tab`.
+
+Migrating a plugin:
+
+- Add `.Takes(...)` to each page that reads `c.Prop` or `c.Props`, or
+  whose `Shows` question reads its props. Without it the page gets no
+  props.
+
+Migrating a host:
+
+- Pass a page only the props describe lists for it, and drop the rest.
+  A host that forwards every prop it knows gets `prx.ErrProp`.
+- Refuse a plugin whose describe has a `ui` object without `ui.protocol`,
+  or with one below 2: its pages declare no props, so they can't be told
+  apart from pages that take none. Refuse one above your `prx.Protocol`
+  too: its contract is a newer prx's. A plugin with no `ui` object (one
+  with no pages) is no prx UI, and this doesn't apply to it.
+- List your mount points and the props each passes in your plugin docs,
+  following the convention in docs/hosting.md.
+- hosttest: add the `props` argument to `Open`, implement `Page.Props`,
+  and accept the reference plugin's `record.tab` mount.

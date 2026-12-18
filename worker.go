@@ -115,6 +115,10 @@ func StartPage(app Component, in WorkerIn, push func(WorkerOut)) (*BrowserPage, 
 		return nil, WorkerOut{Error: err.Error()}
 	}
 
+	if err := p.CheckProps(in.Env.Props); err != nil {
+		return nil, WorkerOut{Error: err.Error()}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	s := newSession(ctx, p, Browser, in.Env)
 	s.loadCells(in.Cells)
@@ -196,6 +200,10 @@ func (bp *BrowserPage) handle(in WorkerIn) WorkerOut {
 
 		out.Problem = in.Problem
 	case WorkerProps:
+		if err := bp.s.page.CheckProps(in.Env.Props); err != nil {
+			return WorkerOut{Error: err.Error()}
+		}
+
 		bp.s.reopen(in.Env.Props)
 		// the host starts the page's state anew too
 		clear(bp.sent)

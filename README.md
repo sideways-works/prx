@@ -143,7 +143,9 @@ The checks are:
 - an event without its access is refused before the plugin sees it;
 - the plugin's own refusal reaches the page;
 - each open page keeps its own state;
-- every element in `prx.Types` reaches the page unchanged.
+- every element in `prx.Types` reaches the page unchanged;
+- a page gets the props it takes and no other;
+- new props draw the page anew.
 
 `hosttest`'s own test runs the kit against the smallest host there is, so
 a failure in your host points at your host.

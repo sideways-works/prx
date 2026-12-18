@@ -22,6 +22,28 @@ component under `key`, with hooks of its own.
 Every cell goes to the page and back, so keep secrets out of the state,
 and never trust a cell for access: a server function checks what it does.
 
+## Where a page mounts, and its props
+
+A page mounts at the host's extension points, and the point tells it which
+record it is about through props. A page declares the props it takes;
+the host passes those and no other:
+
+```go
+prx.Page("flaky", "flaky:read", flaky).
+	Takes("repo", "build").
+	Mount("build.tab", "", "Flaky tests", nil)
+
+func flaky(c *prx.Ctx) prx.Node {
+	// prx:use-client
+	return prx.Text(prx.Plain(c.Prop("build")))
+}
+```
+
+A page with no `Takes` gets no props. When the address changes, the page
+draws anew from the new props, its state starting over. Each host lists
+its points and the props each passes; [hosting.md](hosting.md#page-context-props)
+has the convention.
+
 ## Events are closures
 
 An element takes what it does when it is used: a closure, which runs
