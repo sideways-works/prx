@@ -183,6 +183,10 @@ func (r *Runtime) session(ctx context.Context, c Call, host Host) (*session, err
 		return nil, err
 	}
 
+	if err := p.CheckProps(c.Props); err != nil {
+		return nil, err
+	}
+
 	s := newSession(ctx, p, Server, Env{Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At})
 	s.host, s.deps, s.plain = host, r.Deps, r.PlainCalls
 	s.loadCells(c.State)
@@ -262,6 +266,10 @@ func (r *Runtime) read(ctx context.Context, c Call, host Host) Answer {
 		host = noHost{}
 	}
 
+	if err := r.readProps(c); err != nil { //nolint:contextcheck // read once off the root, which reads nothing
+		return Answer{Error: err.Error()}
+	}
+
 	q := &Query{Host: host, Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At, Args: c.Args, Ctx: ctx}
 
 	if c.Read == hostRead {
@@ -289,6 +297,26 @@ func (r *Runtime) read(ctx context.Context, c Call, host Host) Answer {
 	}
 
 	return Answer{Value: raw}
+}
+
+// readProps says whether a read's props are its page's: a read with
+// props names a page that takes them.
+func (r *Runtime) readProps(c Call) error {
+	if len(c.Props) == 0 {
+		return nil
+	}
+
+	pages, err := r.Pages()
+	if err != nil {
+		return err
+	}
+
+	p, err := pageNamed(pages, c.Page)
+	if err != nil {
+		return err
+	}
+
+	return p.CheckProps(c.Props)
 }
 
 // callServer runs a server function the browser's render asked for: the
@@ -324,6 +352,10 @@ func (r *Runtime) shows(ctx context.Context, c Call, host Host) Answer {
 
 	p, err := pageNamed(pages, c.Page)
 	if err != nil {
+		return Answer{Error: err.Error()}
+	}
+
+	if err := p.CheckProps(c.Props); err != nil {
 		return Answer{Error: err.Error()}
 	}
 

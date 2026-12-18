@@ -9,10 +9,11 @@ keeps the contract below, and the conformance kit (`hosttest`) checks it.
 `<program> describe` prints the plugin's describe answer. prx adds a `ui`
 object to it (`prx.Described`):
 
-- `pages`: each page's name, the access that opens it, and the actions
-  its elements send with the access each needs;
+- `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0;
+- `pages`: each page's name, the access that opens it, the actions its
+  elements send with the access each needs, and the props it takes;
 - `mounts`: where pages ask to appear (`nav`, a panel, a tab), the host
-  deciding which places it has;
+  deciding which places it has, each with the props it passes the page;
 - `reads` and `functions`: what the browser may ask the plugin's process
   for, each with the access it needs;
 - `requires`: every access the server code needs beyond a page's own;
@@ -45,6 +46,33 @@ new state and tree. `prx.Diff` and `prx.Apply` turn two trees into a
 patch and back. Before the host keeps a tree it checks it with
 `prx.Validate`: known elements only, links to the host's own paths or to
 `https`, values that are keys, cells or plain scalars.
+
+## Page context (props)
+
+A page learns which record it is about through props: string values the
+host passes in every call's `props` and in the worker's `env.props`. A
+page declares the props it takes (`PageDef.Takes`), and describe lists
+them on the page and on each of its mounts (`props`).
+
+- The host passes a page the props it declares and drops every other.
+  The runtime refuses a `ui`, `notify`, `source` or `read` call that
+  carries a prop its page doesn't take (`prx.ErrProp`), and so does the
+  browser's worker on `start` and `props`.
+- A declared prop the point doesn't know is left out, and the page reads
+  it as empty.
+- When the address changes (another build, another pull request), the
+  host sends the new props: a `ui` call with no state on the server, or a
+  `props` op in the worker. The page draws anew from them.
+
+The convention: a prop's name is lower snake case and names a record in
+the host's own words, its readable name first and its id after with
+`_id`, such as `repo` and `repo_id`. A point passes the props of the
+records on its way down, so a nested point's props are its parent's plus
+its own: a repository's tab passes `repo` and `repo_id`, a pull request's
+section in it adds `pull`, and a build's job tab passes the build's props
+plus `job`. A point on no record, such as a home page's card or an admin
+section, passes none. Each host lists its points and their props in its
+own plugin docs and maps its slots onto them; prx keeps no list.
 
 ## Host calls
 

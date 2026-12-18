@@ -377,7 +377,7 @@ func byLetter(c *prx.Ctx) prx.Node {
 }
 
 func TestANewAddressRendersInTheWorkerAndDimsOnlyWhatItChanges(t *testing.T) {
-	rt := &prx.Runtime{App: app(prx.Page("letters", "viewer", byLetter))}
+	rt := &prx.Runtime{App: app(prx.Page("letters", "viewer", byLetter).Takes("l"))}
 	props := map[string]string{"l": "a"}
 	server := handle(t, rt, prx.CallUI, prx.Call{Page: "letters", Props: props})
 

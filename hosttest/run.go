@@ -23,8 +23,10 @@ const (
 // through its own API, as a browser reaches them.
 type Host interface {
 	// Open renders page from scratch for as, as a browser's first
-	// request does. It answers ok false when the host refuses as the page.
-	Open(tb testing.TB, page string, as Viewer) (p Page, ok bool)
+	// request does, at a mount whose point knows props. The host passes
+	// the page the props it takes (describe's ui.pages[].props) and drops
+	// the others. It answers ok false when the host refuses as the page.
+	Open(tb testing.TB, page string, as Viewer, props map[string]string) (p Page, ok bool)
 }
 
 // Page is one open page, as a browser holds it.
@@ -36,6 +38,10 @@ type Page interface {
 	// Event sends what an element does: the element's full key, its
 	// action ([prx.Node.Props.On]) and value.
 	Event(tb testing.TB, e prx.Input) Outcome
+	// Props moves the open page to a new address whose point knows props,
+	// as a browser's navigation does: the host passes the props the page
+	// takes, drops the others, and the page draws anew.
+	Props(tb testing.TB, props map[string]string)
 }
 
 // Outcome is how the host took an event: applied, refused before the
@@ -57,12 +63,14 @@ func Run(t *testing.T, h Host) {
 	t.Run("the plugin's refusal reaches the page", refusal(h))
 	t.Run("each page keeps its own state", ownState(h))
 	t.Run("every element reaches the page", everyElement(h))
+	t.Run("a page gets the props it takes alone", props(h))
+	t.Run("new props draw the page anew", newProps(h))
 }
 
 func open(t *testing.T, h Host, page string, as Viewer) Page {
 	t.Helper()
 
-	p, ok := h.Open(t, page, as)
+	p, ok := h.Open(t, page, as, nil)
 	if !ok {
 		t.Fatalf("the host refused %s the page %s", as, page)
 	}
@@ -139,7 +147,7 @@ func firstRender(h Host) func(*testing.T) {
 
 func pageAccess(h Host) func(*testing.T) {
 	return func(t *testing.T) {
-		if _, ok := h.Open(t, PageWriters, Reader); ok {
+		if _, ok := h.Open(t, PageWriters, Reader, nil); ok {
 			t.Errorf("a reader opened the writers' page")
 		}
 
@@ -238,6 +246,61 @@ func everyElement(h Host) func(*testing.T) {
 
 		if !slices.Contains(prx.Types, tree.Type) {
 			t.Errorf("the page's root is %q", tree.Type)
+		}
+	}
+}
+
+// shown is what the record page shows of its props.
+func shown(t *testing.T, p Page) string {
+	t.Helper()
+
+	n := Key(t, p, KeyItem)
+
+	s, ok := "", n.Props.Text != nil
+	if ok {
+		s, ok = n.Props.Text.Plain.(string)
+	}
+
+	if !ok {
+		t.Fatalf("the item shows %+v", n.Props.Text)
+	}
+
+	return s
+}
+
+func props(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p, ok := h.Open(t, PageRecord, Reader, map[string]string{PropItem: "a", PropOther: "x"})
+		if !ok {
+			t.Fatalf("the host refused the page %s", PageRecord)
+		}
+
+		if got := shown(t, p); got != "a" {
+			t.Errorf("the page shows %q, want the item a alone", got)
+		}
+
+		q, ok := h.Open(t, PageCounter, Reader, map[string]string{PropItem: "a"})
+		if !ok {
+			t.Fatalf("the host refused the page %s with a prop it doesn't take", PageCounter)
+		}
+
+		if got := count(t, q); got != 0 {
+			t.Errorf("the count starts at %d", got)
+		}
+	}
+}
+
+func newProps(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p, ok := h.Open(t, PageRecord, Reader, map[string]string{PropItem: "a"})
+		if !ok {
+			t.Fatalf("the host refused the page %s", PageRecord)
+		}
+
+		p.Props(t, map[string]string{PropItem: "b", PropOther: "y"})
+
+		if got := shown(t, p); got != "b" {
+			t.Errorf("after new props the page shows %q, want b", got)
 		}
 	}
 }

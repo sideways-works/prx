@@ -29,9 +29,10 @@ func quarantined(ctx context.Context, props map[string]string) prx.Future[bool] 
 func showsApp(*prx.Ctx) prx.Node {
 	return prx.Pages(
 		prx.Page("tests", "viewer", func(*prx.Ctx) prx.Node { return prx.Text(prx.Plain("tests")) }).
+			Takes("repo").
 			Mount("nav", "", "Flaky tests", nil).
 			Shows(quarantined),
-		prx.Page("note", "viewer", func(*prx.Ctx) prx.Node { return prx.None() }).Mount("build.panel", "", "Note", nil),
+		prx.Page("note", "viewer", func(*prx.Ctx) prx.Node { return prx.None() }).Mount("build.panel", "", "Note", nil).Takes("repo"),
 	)
 }
 

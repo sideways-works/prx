@@ -167,6 +167,24 @@ func (p *KitPage) Event(ctx context.Context, e prx.Input) (prx.Answer, error) {
 	return a, nil
 }
 
+// Props moves the page to new props, as a host does when its address
+// changes: the page renders as opened there, its state anew, with the
+// answers it holds.
+func (p *KitPage) Props(ctx context.Context, props map[string]string) (prx.Answer, error) {
+	p.call.Props = maps.Clone(props)
+	c := p.with()
+	c.State = map[string]json.RawMessage{}
+
+	a, err := p.do(ctx, prx.CallUI, c, p.k.Host)
+	if err != nil {
+		return prx.Answer{}, err
+	}
+
+	p.keep(a)
+
+	return a, nil
+}
+
 // Notify runs an effect, when it mounts or with changes its watches saw.
 func (p *KitPage) Notify(ctx context.Context, effect string, changes ...prx.Change) (prx.Answer, error) {
 	c := p.with()

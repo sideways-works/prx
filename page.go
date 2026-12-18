@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -20,6 +21,8 @@ type PageDef struct {
 	Comp    Component
 	Actions []*ActionDef
 	Mounts  []MountInfo
+	// Props are the props the page takes from where it mounts ([PageDef.Takes]).
+	Props []string
 	// PrefetchReads and PrefetchBytes bound what the browser reads ahead
 	// for each tab the page doesn't show; zero is the default.
 	PrefetchReads int
@@ -62,15 +65,66 @@ func Page(name, access string, comp Component, actions ...*ActionDef) PageDef {
 	return PageDef{Name: name, Access: access, Comp: comp, Actions: actions}
 }
 
-// Mount places the page at one of the host's extension points: nav (a page
-// of its own), nav.main (a fixed slot of the main navigation), settings,
-// build.panel or build.tab (a fixed tab of a build's page). Slot names
-// the fixed slot, title the words its link or tab shows, titles the same
-// by language where they differ.
+// Mount places the page at one of the host's extension points, such as
+// nav (a page of its own) or a tab of one of the host's records; the host
+// names its points and the props each passes. Slot names a fixed slot,
+// title the words its link or tab shows, titles the same by language
+// where they differ. A mount takes the page's props ([PageDef.Takes]).
 func (p PageDef) Mount(point, slot, title string, titles map[string]string) PageDef {
 	p.Mounts = append(slices.Clone(p.Mounts), MountInfo{Point: point, Page: p.Name, Slot: slot, Title: title, Titles: titles})
 
 	return p
+}
+
+// Takes declares the props the page takes from its mounts, such as the
+// repository or the build it shows. The host passes these alone: a call
+// that carries any other is refused. A name is lower-case letters, digits
+// and underscores, starting with a letter, such as repo_id.
+func (p PageDef) Takes(props ...string) PageDef {
+	p.Props = append(slices.Clone(p.Props), props...)
+
+	return p
+}
+
+// ErrProp is a prop a page doesn't take, or a name no prop may have.
+var ErrProp = errors.New("prx: prop")
+
+var propRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// CheckProps says which of props p doesn't take, or nil.
+func (p PageDef) CheckProps(props map[string]string) error {
+	var bad []string
+
+	for _, k := range slices.Sorted(maps.Keys(props)) {
+		if !slices.Contains(p.Props, k) {
+			bad = append(bad, k)
+		}
+	}
+
+	if len(bad) > 0 {
+		return fmt.Errorf("%w: the page %q takes %s, not %s", ErrProp, p.Name, takes(p.Props), strings.Join(bad, ", "))
+	}
+
+	return nil
+}
+
+func takes(props []string) string {
+	if len(props) == 0 {
+		return "no props"
+	}
+
+	return strings.Join(props, ", ")
+}
+
+// checkPropNames says whether p's props are names, each once.
+func (p PageDef) checkPropNames() error {
+	for i, k := range p.Props {
+		if !propRE.MatchString(k) || slices.Contains(p.Props[:i], k) {
+			return fmt.Errorf("%w: the page %q takes %q: a name of lower-case letters, digits and underscores, once", ErrProp, p.Name, k)
+		}
+	}
+
+	return nil
 }
 
 // Shows sets the question the host asks before it draws the page's link or
@@ -100,6 +154,8 @@ type PageInfo struct {
 	Writes  []string          `json:"writes,omitempty"`
 	// Asks says the page answers whether it has anything to show ([PageDef.Shows]).
 	Asks bool `json:"asks,omitempty"`
+	// Props are the props the page takes; the host passes no other.
+	Props []string `json:"props,omitempty"`
 }
 
 // MayWrite says whether an action's handler may make host calls that
@@ -127,13 +183,23 @@ type MountInfo struct {
 	// Asks says the host asks the page whether it has anything to show
 	// before it draws the mount.
 	Asks bool `json:"asks,omitempty"`
+	// Props are the props the mount passes the page, the page's own: the
+	// host fills each from its point and passes no other.
+	Props []string `json:"props,omitempty"`
 }
+
+// Protocol is the version of the contract between a plugin and its host
+// that this prx speaks: 2 from v0.2.0, where a page declares its props. A
+// describe without one is an older prx's, whose pages declare none.
+const Protocol = 2
 
 // Described is the ui part of a plugin's describe answer.
 type Described struct {
-	Pages  []PageInfo        `json:"pages"`
-	Mounts []MountInfo       `json:"mounts,omitempty"`
-	Reads  map[string]string `json:"reads,omitempty"`
+	// Protocol is the plugin's [Protocol].
+	Protocol int               `json:"protocol"`
+	Pages    []PageInfo        `json:"pages"`
+	Mounts   []MountInfo       `json:"mounts,omitempty"`
+	Reads    map[string]string `json:"reads,omitempty"`
 	// Functions are the server functions the browser may call, each with
 	// the access it requires beyond the page's own, "" for none.
 	Functions map[string]string `json:"functions,omitempty"`
@@ -174,6 +240,10 @@ func pagesOf(app Component) ([]PageDef, error) {
 		}
 
 		seen[pg.Name] = true
+
+		if err := pg.checkPropNames(); err != nil {
+			return nil, err
+		}
 	}
 
 	return n.pages, nil
@@ -181,10 +251,10 @@ func pagesOf(app Component) ([]PageDef, error) {
 
 // describe is what describe says of an app's pages.
 func describe(pages []PageDef) Described {
-	d := Described{Reads: Reads(), Functions: Functions(), Requires: Required()}
+	d := Described{Protocol: Protocol, Reads: Reads(), Functions: Functions(), Requires: Required()}
 
 	for _, p := range pages {
-		info := PageInfo{Name: p.Name, Access: p.Access, Actions: map[string]string{}, Asks: p.shows != nil}
+		info := PageInfo{Name: p.Name, Access: p.Access, Actions: map[string]string{}, Asks: p.shows != nil, Props: p.Props}
 
 		for _, a := range p.Actions {
 			info.Actions[a.Name] = a.Access
@@ -200,7 +270,7 @@ func describe(pages []PageDef) Described {
 		d.Pages = append(d.Pages, info)
 
 		for _, m := range p.Mounts {
-			m.Asks = info.Asks
+			m.Asks, m.Props = info.Asks, p.Props
 			d.Mounts = append(d.Mounts, m)
 		}
 	}

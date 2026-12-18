@@ -45,6 +45,15 @@ const (
 	PageElements = "elements"
 	// PageWriters is a page only a holder of Write opens.
 	PageWriters = "writers"
+	// PageRecord shows the prop it takes, [PropItem].
+	PageRecord = "record"
+)
+
+// The props the checks pass: PageRecord takes PropItem; no page takes
+// PropOther, which the host drops.
+const (
+	PropItem  = "item"
+	PropOther = "other"
 )
 
 // The counter page's keys, the end of each element's full key.
@@ -53,6 +62,8 @@ const (
 	KeyAdd    = "add"
 	KeyBump   = "bump"
 	KeyRefuse = "refuse"
+	// KeyItem is the record page's text of its item.
+	KeyItem = "item"
 )
 
 // CellCount is the counter page's cell of the count.
@@ -68,6 +79,7 @@ func App(*prx.Ctx) prx.Node {
 		prx.Page(PageCounter, Read, counter).Mount("nav", "", "Counter", nil),
 		prx.Page(PageElements, Read, elements),
 		prx.Page(PageWriters, Write, writers),
+		prx.Page(PageRecord, Read, record).Takes(PropItem).Mount("record.tab", "", "Record", nil),
 	)
 }
 
@@ -114,4 +126,10 @@ func counter(c *prx.Ctx) prx.Node {
 func writers(*prx.Ctx) prx.Node {
 	// prx:use-client
 	return prx.Heading(prx.T("writers"))
+}
+
+// record shows the item its mount names.
+func record(c *prx.Ctx) prx.Node {
+	// prx:use-client
+	return prx.Text(prx.Plain(c.Prop(PropItem))).Keyed(KeyItem)
 }
