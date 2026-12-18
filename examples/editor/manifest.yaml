@@ -5,6 +5,14 @@ kind: extension
 description: Edit a repository's files in the browser, a template for repository-type plugins
 program: prx-editor
 platforms: [linux/amd64, linux/arm64]
+# The program is Go's; the UI's bundle is built before the plugin is
+# packaged (npm run build), and the files ui.bundle lists go into its zip
+# beside the program. A plugin pins its own build image.
+build:
+  image: docker.io/library/golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
+  network: true
+  env: {GOOS: "{os}", GOARCH: "{arch}", CGO_ENABLED: "0", GOFLAGS: -trimpath, GOCACHE: /tmp/go-cache, GOPATH: /tmp/go}
+  run: [go, build, -o, "{out}/prx-editor", .]
 permissions:
   - {name: editor:read, description: Open a file in the editor, default: viewer}
   - {name: editor:write, description: Save a file from the editor, default: developer}
