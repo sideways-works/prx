@@ -149,14 +149,15 @@ jobs:
   on_error: {put: status, inputs: [repo], params: {state: error, context: release}, tags: [cloud]}
 
 # The browser client goes to GitHub's npm registry at the version its tag
-# names. Only the publish holds the token: the install's and the build's
-# scripts never see it, and the npmrc names it by its variable, never by
-# its value.
+# names, once the tag's checks passed. Only the publish holds the token:
+# the install's and the build's scripts never see it, and the npmrc names
+# it by its variable, never by its value.
 - name: publish
   plan:
   - get: source
     resource: release-tag
     trigger: true
+    passed: [release]
     tags: [cloud]
   - task: publish
     tags: [cloud]
