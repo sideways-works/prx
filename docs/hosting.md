@@ -192,7 +192,9 @@ The host:
   release it pinned and verified by checksum, as it unpacked it: a
   relative path inside the release, with no `.` or `..` element, ending
   in `.js` or `.mjs`, a regular file reached through no symbolic link. A
-  plugin whose module fails it is refused at install.
+  plugin whose module fails it is refused at install. Pass the unpacked
+  release as an `fs.ReadLinkFS`, such as `os.DirFS`: on another file
+  system the check can't see links.
 - serves that one file, and no other file of the release, as
   `text/javascript` with `X-Content-Type-Options: nosniff`, from the
   pinned release's bytes, never from describe or the plugin's process.

@@ -28,7 +28,9 @@ func CheckModulePath(p string) error {
 
 // CheckModule says whether p names a module the host may serve from
 // release, the plugin's release as it unpacked it: a path CheckModulePath
-// takes, a regular file reached through no symbolic link.
+// takes, a regular file reached through no symbolic link. Links are seen
+// only when release implements [fs.ReadLinkFS], as [os.DirFS] does: on
+// any other, [fs.Lstat] is [fs.Stat], which follows them.
 func CheckModule(release fs.FS, p string) error {
 	if err := CheckModulePath(p); err != nil {
 		return err
