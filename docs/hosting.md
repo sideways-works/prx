@@ -201,7 +201,11 @@ The host:
   `allow-same-origin`) whose policy admits that script alone and no
   inline script, such as `default-src 'none'; script-src <module URL>;
   style-src 'unsafe-inline'`. The frame holds no token and reaches no
-  network.
+  network. Such a frame's origin is opaque, so a `<script type="module">`
+  fetches the module in CORS mode: the host answers it with
+  `Access-Control-Allow-Origin: *` (the file is no secret: the frame may
+  load it), or loads it as a classic `<script src>`, which needs none. A
+  module script without the header fails without a word.
 - hands `data` to the element as its `data` attribute, drawing it anew
   with each `data`. A host that trusts a plugin may mount the element in
   the page instead, and passes its `prx-change` events to the action the
