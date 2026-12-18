@@ -1,4 +1,4 @@
-// Package prx (plug-render-exchange) describes a plugin's UI in Go, for
+// Package prx (patch-render-exchange) describes a plugin's UI in Go, for
 // the host that runs the plugin to draw with its own components.
 //
 // A page is a [Component]: a function of its hooks that answers its tree.

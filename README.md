@@ -1,14 +1,14 @@
 # prx
 
-prx (plug-render-exchange) lets a plugin describe its pages in Go and leaves the drawing to the
+prx (patch-render-exchange) lets a plugin describe its pages in Go and leaves the drawing to the
 product that hosts it. The same Go code renders on the server, runs in the
 browser as WebAssembly, and keeps server work in the plugin's own process.
 The host gives every page its theme, phone layout, right-to-left reading
 and accessibility. A plugin sends no HTML, scripts or styles.
 
-The name says how it works: the plugin sends a tree of abstract elements,
-the host renders it and sends back what the person did, and neither
-reaches into the other.
+The name says how it works: the plugin sends a tree of abstract elements
+and then patches to it, the host renders them and sends back what the
+person did, and neither reaches into the other.
 
 ## Where it sits
 
