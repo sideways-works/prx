@@ -6,7 +6,8 @@
 // program being [Main] (often the test binary itself), grants [Read] to
 // both of the kit's viewers and [Write] to [Writer] alone, and answers
 // [Host]: it opens the plugin's pages and sends their events as a
-// browser would, through the host's own API.
+// browser would, through the host's own API. The kit names no roles: the
+// host grants the accesses as it grants any plugin's, in its own words.
 //
 //	func TestHostsPrxPlugins(t *testing.T) {
 //		hosttest.Run(t, myHost{...})

@@ -22,15 +22,72 @@ type Schema struct {
 const MaxAckTimeout = 15 * time.Minute
 
 // Permission is one thing a plugin lets people do: its name (topic:action),
-// what it allows, and the lowest shipped role that holds it, empty for none.
+// what it allows, and the lowest of the host's roles that holds it, empty
+// for none. prx gives the role's name no meaning: the host's [Roles] do.
 type Permission struct {
 	Name        string
 	Description string
 	Default     string
 }
 
-// Roles are the shipped roles a permission's default may name, lowest first.
-var Roles = []string{"display", "viewer", "developer", "operator", "maintainer", "admin"} //nolint:gochecknoglobals // a list to read
+// Roles are how a host reads a permission's default. Order is the roles
+// it grants, lowest first; a role holds what its own default names and
+// every default below it. As maps the other names a manifest may give to
+// one of Order, or to "" for none: a plugin written for another host may
+// name a role this host doesn't grant, such as a token kind rather than a
+// person's role. The names are the host's own, opaque to prx. A default
+// that is in neither is refused; the zero Roles refuses every default.
+type Roles struct {
+	Order []string
+	As    map[string]string
+}
+
+// Role is the host's role a default names: itself when Order holds it,
+// else what As maps it to, "" for none. ok is false for a name the host
+// doesn't take.
+func (r Roles) Role(name string) (role string, ok bool) {
+	if slices.Contains(r.Order, name) {
+		return name, true
+	}
+
+	role, ok = r.As[name]
+	if ok && role != "" && !slices.Contains(r.Order, role) {
+		return "", false
+	}
+
+	return role, ok
+}
+
+// Refusal says which permissions' defaults r doesn't take, or nil.
+func (r Roles) Refusal(perms []Permission) error {
+	var bad []string
+
+	for _, p := range perms {
+		if _, ok := r.Role(p.Default); p.Default != "" && !ok {
+			bad = append(bad, fmt.Sprintf("%q: its default %q is none of the host's roles (%s)", p.Name, p.Default, strings.Join(r.Order, ", ")))
+		}
+	}
+
+	if len(bad) > 0 {
+		return fmt.Errorf("%w: %s", ErrPermission, strings.Join(bad, "; "))
+	}
+
+	return nil
+}
+
+// Holds says whether role, one of Order, holds p by default: p's default
+// names a role of the host's, and role is it or above it. A default
+// mapped to none is held by no role.
+func (r Roles) Holds(role string, p Permission) bool {
+	def, ok := r.Role(p.Default)
+	if !ok || def == "" {
+		return false
+	}
+
+	have, need := slices.Index(r.Order, role), slices.Index(r.Order, def)
+
+	return have >= 0 && have >= need
+}
 
 // MaxPermissionDescription bounds a permission's description.
 const MaxPermissionDescription = 200
@@ -138,15 +195,17 @@ func permissionsOf(n *yaml.Node) ([]Permission, error) {
 	return out, nil
 }
 
-// Check says what's wrong with a permission declaration, or nil.
+// Check says what's wrong with a permission declaration on its own, or
+// nil. A default is checked for its form alone, since only a host knows
+// its roles: [Read] checks it against them.
 func (p Permission) Check() error {
 	switch {
 	case !permissionRE.MatchString(p.Name):
 		return fmt.Errorf("%w: %q: written topic:action, lower-case letters and hyphens", ErrPermission, p.Name)
 	case strings.TrimSpace(p.Description) == "" || len(p.Description) > MaxPermissionDescription:
 		return fmt.Errorf("%w: %q needs a description of at most %d characters", ErrPermission, p.Name, MaxPermissionDescription)
-	case p.Default != "" && !slices.Contains(Roles, p.Default):
-		return fmt.Errorf("%w: %q: its default is a shipped role (%s), not %q", ErrPermission, p.Name, strings.Join(Roles, ", "), p.Default)
+	case p.Default != "" && !nameRE.MatchString(p.Default):
+		return fmt.Errorf("%w: %q: its default %q is a role's name, lower-case words joined by dashes", ErrPermission, p.Name, p.Default)
 	default:
 		return nil
 	}

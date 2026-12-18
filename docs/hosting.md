@@ -77,6 +77,43 @@ The host checks:
 The plugin never sees a token. `prx.Caller` names who is viewing and their
 role, for words and nothing else.
 
+## Roles
+
+A plugin's manifest declares its permissions, each with the lowest role
+that holds it by default:
+
+```yaml
+permissions:
+  - {name: reports:read, description: Read the reports, default: viewer}
+  - {name: reports:board, description: Show the reports on a wall board, default: display}
+```
+
+prx gives a role's name no meaning. The host passes its own roles to
+`plugmanifest.Read`: `Order`, the roles it grants, lowest first, and `As`,
+the other names it takes, each mapped to one of its roles or to none.
+A default in neither is refused:
+
+```go
+var roles = plugmanifest.Roles{
+	Order: []string{"viewer", "developer", "maintainer", "admin"},
+	As:    map[string]string{"display": ""},
+}
+
+v, err := plugmanifest.Read(m.Kind, m.Extra, roles)
+```
+
+`roles.Holds(role, permission)` says whether a role holds a permission by
+default: the default is that role or one below it. A default mapped to
+none is held by no role. `plugmanifest.Extensions` checks a default's form
+alone (lower-case words joined by dashes), so a plugin's own release
+checks pass without knowing where it will run.
+
+A plugin written for another host may name a role this host doesn't
+grant, such as `display` above: a token kind for wall boards that reads
+only the boards it names, not a person's role. A host without such a
+token maps the name to none, so no one holds it by default and an admin
+grants it by hand, or maps it to its own board token.
+
 ## Sources
 
 An effect watches a `prx.Source`: a kind the host offers and what it

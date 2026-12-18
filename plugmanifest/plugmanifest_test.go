@@ -123,7 +123,8 @@ func TestEachKeysCheck(t *testing.T) {
 		{"permissions", "permissions: [{name: reports:read, description: Read reports, default: developer}]", ""},
 		{"permissions", "permissions: [{name: Reports, description: Read reports}]", `"Reports": written topic:action`},
 		{"permissions", "permissions: [{name: reports:read, description: ' '}]", "needs a description of at most 200 characters"},
-		{"permissions", "permissions: [{name: reports:read, description: Read, default: owner}]", `its default is a shipped role (display, viewer, developer, operator, maintainer, admin), not "owner"`},
+		{"permissions", "permissions: [{name: reports:read, description: Read, default: board-token}]", ""},
+		{"permissions", "permissions: [{name: reports:read, description: Read, default: Owner}]", `its default "Owner" is a role's name, lower-case words joined by dashes`},
 		{"permissions", "permissions: [{name: a:b, description: A}, {name: a:b, description: B}]", `"a:b" is named twice`},
 		{"permissions", "permissions: [{name: a:b, description: A, role: admin}]", "field role not found"},
 		{"permissions", "permissions: {name: a:b}", "a list of {name, description, default}"},
@@ -143,34 +144,95 @@ func TestEachKeysCheck(t *testing.T) {
 	}
 }
 
+// roles are a host's: its own, lowest first, and a name it grants to no
+// one.
+var roles = plugmanifest.Roles{Order: []string{"reader", "developer", "maintainer", "owner"}, As: map[string]string{"display": ""}}
+
+// A default is the host's to read: Read takes the names the host lists or
+// maps and refuses the others, whatever another host calls its roles.
+func TestADefaultIsOneOfTheHostsRoles(t *testing.T) {
+	text := "permissions: [{name: a:read, description: A, default: reader}, {name: a:board, description: B, default: board}]\n"
+
+	_, err := plugmanifest.Read("extension", extra(t, text), roles)
+	if !errors.Is(err, plugmanifest.ErrManifest) || !strings.Contains(err.Error(), `line 1: permissions: permission: "a:board": its default "board" is none of the host's roles (reader, developer, maintainer, owner)`) {
+		t.Fatalf("%v", err)
+	}
+
+	if _, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{}); err == nil {
+		t.Fatal("a host that lists no roles took a default")
+	}
+
+	if _, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{Order: roles.Order, As: map[string]string{"board": "admin"}}); err == nil {
+		t.Fatal("a name mapped to a role the host doesn't grant was taken")
+	}
+
+	v, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{Order: roles.Order, As: map[string]string{"board": ""}})
+	if err != nil || len(v.Permissions) != 2 {
+		t.Fatalf("%+v %v", v, err)
+	}
+
+	if _, err := plugmanifest.Read("extension", extra(t, "permissions: [{name: a:read, description: A}]\n"), plugmanifest.Roles{}); err != nil {
+		t.Fatalf("no default: %v", err)
+	}
+}
+
+// A role holds a permission when its default is that role or below it; a
+// default mapped to none is held by no one, one mapped to a role as that
+// role.
+func TestARoleAtOrAboveTheDefaultHoldsIt(t *testing.T) {
+	p := plugmanifest.Permission{Name: "a:read", Description: "A", Default: "developer"}
+
+	for role, holds := range map[string]bool{"reader": false, "developer": true, "owner": true, "admin": false, "": false} {
+		if got := roles.Holds(role, p); got != holds {
+			t.Errorf("%q holds %v", role, got)
+		}
+	}
+
+	if roles.Holds("owner", plugmanifest.Permission{Name: "a:read"}) {
+		t.Error("a permission with no default is held by default")
+	}
+
+	board := plugmanifest.Permission{Name: "a:board", Default: "display"}
+	for _, role := range roles.Order {
+		if roles.Holds(role, board) {
+			t.Errorf("%s holds a default mapped to none", role)
+		}
+	}
+
+	mapped := plugmanifest.Roles{Order: roles.Order, As: map[string]string{"display": "maintainer"}}
+	if mapped.Holds("developer", board) || !mapped.Holds("maintainer", board) || !mapped.Holds("owner", board) {
+		t.Error("a default mapped to maintainer isn't held as maintainer's")
+	}
+}
+
 // Read gives prx's keys as its types, and refuses schemas and
 // ack_timeout outside a meta plugin.
 func TestReadGivesTheKeysAsItsTypes(t *testing.T) {
 	text := "logo: {dark: dark.svg}\ncolor: transparent\nspec: {port: 8080}\nnative_build: true\n" +
-		"permissions: [{name: reports:read, description: Read reports, default: viewer}]\n"
+		"permissions: [{name: reports:read, description: Read reports, default: reader}]\n"
 
-	v, err := plugmanifest.Read("step", extra(t, text))
+	v, err := plugmanifest.Read("step", extra(t, text), roles)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if v.Logo.ForLight() != "dark.svg" || v.Logo.ForDark() != "dark.svg" || !v.Color.Transparent || string(v.Spec) != `{"port":8080}` ||
-		len(v.Permissions) != 1 || v.Permissions[0].Default != "viewer" || !v.NativeBuild {
+		len(v.Permissions) != 1 || v.Permissions[0].Default != "reader" || !v.NativeBuild {
 		t.Fatalf("%+v", v)
 	}
 
 	meta := "schemas: {opened: {message: a.json, answer: b.json}}\nack_timeout: 45s\n"
 
-	m, err := plugmanifest.Read(plugmanifest.KindMeta, extra(t, meta))
+	m, err := plugmanifest.Read(plugmanifest.KindMeta, extra(t, meta), roles)
 	if err != nil || m.AckTimeout != "45s" || m.Schemas["opened"] != (plugmanifest.Schema{Message: "a.json", Answer: "b.json"}) {
 		t.Fatalf("meta: %+v %v", m, err)
 	}
 
-	if _, err := plugmanifest.Read("step", extra(t, meta)); err == nil || !strings.Contains(err.Error(), "schemas and ack_timeout belong to a plugin of kind meta") {
+	if _, err := plugmanifest.Read("step", extra(t, meta), roles); err == nil || !strings.Contains(err.Error(), "schemas and ack_timeout belong to a plugin of kind meta") {
 		t.Fatalf("a step's schemas: %v", err)
 	}
 
-	if _, err := plugmanifest.Read("step", extra(t, "name: x\ncolor: {light: [x]}\n")); !errors.Is(err, plugmanifest.ErrManifest) || !strings.Contains(err.Error(), "line 2: color:") {
+	if _, err := plugmanifest.Read("step", extra(t, "name: x\ncolor: {light: [x]}\n"), roles); !errors.Is(err, plugmanifest.ErrManifest) || !strings.Contains(err.Error(), "line 2: color:") {
 		t.Fatalf("a refused value: %v", err)
 	}
 }
@@ -185,7 +247,7 @@ func TestAColorHoldsItsInks(t *testing.T) {
 		`color: {light: "#333333", dark: "#123a5c"}`: "line 1: color: the light theme's #333333 shows its nodes' text and icon at",
 		`color: {light: "#cfe8ff", dark: "#88aacc"}`: "the dark theme's #88aacc",
 	} {
-		_, err := plugmanifest.Read("step", extra(t, text))
+		_, err := plugmanifest.Read("step", extra(t, text), roles)
 
 		switch {
 		case says == "" && err != nil:
@@ -195,7 +257,7 @@ func TestAColorHoldsItsInks(t *testing.T) {
 		}
 	}
 
-	if v, err := plugmanifest.Read("step", nil); err != nil || v.Spec != nil || !v.Logo.IsZero() || !v.Color.IsZero() {
+	if v, err := plugmanifest.Read("step", nil, plugmanifest.Roles{}); err != nil || v.Spec != nil || !v.Logo.IsZero() || !v.Color.IsZero() {
 		t.Fatalf("none: %+v %v", v, err)
 	}
 }
