@@ -1,0 +1,125 @@
+# Hosting plugins
+
+A host is any product that runs prx plugins and draws their pages. prx
+leaves the look, the access model and the data to the host. The host
+keeps the contract below, and the conformance kit (`hosttest`) checks it.
+
+## Describe
+
+`<program> describe` prints the plugin's describe answer. prx adds a `ui`
+object to it (`prx.Described`):
+
+- `pages`: each page's name, the access that opens it, and the actions
+  its elements send with the access each needs;
+- `mounts`: where pages ask to appear (`nav`, a panel, a tab), the host
+  deciding which places it has;
+- `reads` and `functions`: what the browser may ask the plugin's process
+  for, each with the access it needs;
+- `requires`: every access the server code needs beyond a page's own;
+- `module`, when the plugin ships custom elements for `prx.Embed`.
+
+A plugin declares its own accesses in its manifest (`permissions`, read
+by `plugmanifest`). The host maps them onto its roles.
+
+## Running the plugin
+
+The host starts `<program> serve <socket>` and listens on the socket. Each
+line is a JSON `prx.Frame`. The host starts a call (`call`, with the
+call's name and its `prx.Call`) and the plugin answers it (`out`, a
+`prx.Answer`, or `error`). Many calls share one connection, told apart by
+their `id`.
+
+The calls are:
+
+| Call | When | What it carries |
+|---|---|---|
+| `ui` | a first render, an event, new props | the page, the caller, the language, the cells and data the host keeps, the event |
+| `read` | the browser's worker lacks a read, or `ui.shows` | the read and its arguments |
+| `notify` | an effect mounts, or a watched source changed | the effect and the changes |
+| `source` | a page with a server run is open | the server run to join, for as long as the page is open |
+
+The host keeps each open page's cells (`State`), the reads it rendered
+from (`Data`, `DataErrors`) and its tree. It sends them back with every
+call, so the plugin keeps nothing between calls. An answer carries the
+new state and tree. `prx.Diff` and `prx.Apply` turn two trees into a
+patch and back. Before the host keeps a tree it checks it with
+`prx.Validate`: known elements only, links to the host's own paths or to
+`https`, values that are keys, cells or plain scalars.
+
+## Host calls
+
+While it answers a call, the plugin's server code may ask the host for
+things. Each ask is a `prx.HostCall`, and the host answers each with a
+`prx.HostAnswer`. Every host answers two calls:
+
+- `page.require` (`prx.HostRequire`): does the viewer hold the access in
+  `key`? Answer `true` or `false`.
+- `page.cells` (`prx.HostCells`): a server run's new cells, in `body`.
+  Keep them and push them to the page.
+
+Every other call is the host's own: its records, its API, its actions.
+A host publishes a client package for them (see the README). A call the
+host doesn't offer is answered with an error, at once.
+
+A call whose answer is `{"host": [...]}` asks for several host calls in
+one round. The host answers them and calls again with `host_answers`, up
+to eight rounds.
+
+## Access
+
+The host checks:
+
+- a page's access before it opens the page;
+- the access an element's action needs (`Props.Server[action]`) before
+  the event reaches the plugin, refusing it otherwise;
+- `page.require` when the plugin's server code asks.
+
+The plugin never sees a token. `prx.Caller` names who is viewing and their
+role, for words and nothing else.
+
+## Sources
+
+An effect watches a `prx.Source`: a kind the host offers and what it
+names. The host holds the subscription while the page is open, checks it
+as the viewer, and sends the changes in a `notify` call. Which kinds exist
+is up to the host. Its client package makes the sources, so a plugin never
+spells a kind by hand.
+
+## The browser
+
+A plugin's WebAssembly build runs in a worker with no network. The host
+loads it with Go's `wasm_exec.js` and:
+
+- defines `prxPush(pageID, json)` before it starts the program: a page's
+  own changes arrive there;
+- defines `prxReady()`, which the program calls once it can take calls;
+- calls `prxPlugin.call(json)` with a `prx.WorkerIn` and the page's id
+  (`page_id`), and gets a `prx.WorkerOut` back.
+
+The worker starts from the server's first render (`start`) and takes the
+page over once its tree matches the server's. Tabs, filters and paging
+then answer in the browser. A read the worker lacks comes back in
+`needs`, and the host answers it with a `read` call. An event that needs
+the server comes back in `send`, and the host sends it to the plugin's
+process as a `ui` call.
+
+## Secrets
+
+The secrets an admin approved for a plugin are files, one per secret, in
+the directory `PRX_SECRETS` names, or under `/run/prx/secrets` when it is
+unset. `plugin.Secrets` reads them in server code alone.
+
+## Embedded elements
+
+`prx.Embed(element, label, data)` draws one of the plugin's own custom
+elements, defined by the module in describe's `ui.module`. The host
+decides where it runs: in the page for a trusted plugin, or in a sandboxed
+frame that only shows `data`. It hands `data` to the element as its `data`
+attribute, and passes the element's `prx-change` events to the action the
+node names.
+
+## Conformance
+
+Run `hosttest.Run` in the host's own tests against the host's real API,
+with the reference plugin installed as any plugin is. The README lists
+the checks.
