@@ -26,6 +26,9 @@ person did, and neither reaches into the other.
 
 One repository, one version line. Each tag `vX.Y.Z` comes with
 `lint/vX.Y.Z` and `plugmanifest/vX.Y.Z`, so all three modules move together.
+`js/package.json` names the same `X.Y.Z` before the tag: the tag publishes
+the browser client at that version, and the publish refuses a tag that
+names another.
 
 | Module | What it holds |
 |---|---|
