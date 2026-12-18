@@ -100,3 +100,30 @@ Migrating a host:
   and no inline script. Stop serving `ui.module` as inline source.
 - hosttest: install `hosttest.Release()` with the reference plugin and
   implement `Host.Module`.
+
+### The browser client
+
+- New: `@sideways-works/prx`, in `js/`, published to GitHub Packages at
+  each `v<version>` tag. It imports no UI library:
+  - `PageClient`: the page socket (first render, patches, events, new
+    props, reconnecting) and the worker's takeover with its fallback;
+  - `apply`, `firstDifference`, `find`, `local`, `drawsNothing`;
+  - `pluginWorker` and `worker.js`, which defines `prxPush` and
+    `prxReady` and calls `prxPlugin.call`;
+  - `mount` and `setAdapter`: a renderer that draws each element kind
+    through an adapter (`{components, tokens, theme}`), plain HTML where
+    the adapter has none;
+  - `text`, `messages`: words from a value and the plugin's locale files.
+- `ci/pipeline.yml` checks `js/` and publishes it on a tag.
+
+Migrating a host:
+
+- Replace your own socket client, patch applier and worker bootstrap with
+  the package's. Serve `worker.js` from your origin under the policy in
+  docs/hosting.md, and the routes in `js/README.md` under each page's
+  address.
+- The worker's globals are `prxPush`, `prxReady` and `prxPlugin`, as the
+  Go side has always named them.
+- Draw through an adapter: `initPrx` from `@sideways-works/sideways-ui`,
+  or your own.
+- Pipeline owner: set the pipeline again with the `npm_write_token` var.

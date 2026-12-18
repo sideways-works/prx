@@ -26,12 +26,16 @@ person did, and neither reaches into the other.
 
 One repository, one version line. Each tag `vX.Y.Z` comes with
 `lint/vX.Y.Z` and `plugmanifest/vX.Y.Z`, so all three modules move together.
+`js/package.json` names the same `X.Y.Z` before the tag: the tag publishes
+the browser client at that version, and the publish refuses a tag that
+names another.
 
 | Module | What it holds |
 |---|---|
 | `github.com/sideways-works/prx` | elements, hooks, the runtime, `plugin`, `hosttest`. Standard library only, so a plugin can build it offline. |
 | `github.com/sideways-works/prx/lint` | the analyzers, as a golangci-lint module plugin and as `prx-lint` for `go vet` |
 | `github.com/sideways-works/prx/plugmanifest` | prx's keys in a plugin's `manifest.yaml`, read through plugkit |
+| `@sideways-works/prx` (in `js/`) | the browser client: the page socket, the tree and its patches, the WebAssembly worker, and a renderer that draws through an adapter. Published to GitHub Packages at each tag. |
 
 The repository is private. Fetch it with
 `GOPRIVATE=github.com/sideways-works/*` and a git credential that can read
@@ -101,7 +105,8 @@ the details.
    the host doesn't offer gets an error, never a hang.
 4. **The browser.** It loads the plugin's WebAssembly build in a worker,
    provides `prxPush(pageID, json)` and `prxReady()`, and calls
-   `prxPlugin.call(json)`.
+   `prxPlugin.call(json)`. `@sideways-works/prx` does this, and draws
+   the page through an adapter of the host's look.
 
 The host's data reaches plugins through a client package the host
 publishes. That package marks itself `//prx:server-only` so the linter
