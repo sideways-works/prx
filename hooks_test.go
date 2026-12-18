@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // handle answers one runtime call for a test.
@@ -47,7 +47,7 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-// event applies an event to a page's state as the gateway does.
+// event applies an event to a page's state as the host does.
 func event(t *testing.T, rt *prx.Runtime, page string, st map[string]json.RawMessage, e prx.Event) prx.Answer {
 	t.Helper()
 
@@ -203,7 +203,7 @@ func TestAnEffectRunsWithItsWatchesChangesAndEnds(t *testing.T) {
 		builds := prx.UseState(c, 0)
 
 		prx.UseEffect(c, func(ctx context.Context) {
-			for range prx.Watch(ctx, prx.Builds("r")) {
+			for range prx.Watch(ctx, prx.Source{Kind: "builds", Repo: "r"}) {
 				builds.Set(builds.Get() + 1)
 			}
 
@@ -224,11 +224,11 @@ func TestAnEffectRunsWithItsWatchesChangesAndEnds(t *testing.T) {
 	}
 
 	mount := handle(t, rt, prx.CallNotify, prx.Call{Page: "p", State: first.State, Effect: first.Effects[0]})
-	if len(mount.Watches) != 1 || mount.Watches[0] != prx.Builds("r") {
+	if len(mount.Watches) != 1 || mount.Watches[0] != (prx.Source{Kind: "builds", Repo: "r"}) {
 		t.Fatalf("the effect watches %v", mount.Watches)
 	}
 
-	two := []prx.Change{{Source: prx.Builds("r"), Key: "b/1"}, {Source: prx.Builds("r"), Key: "b/2"}}
+	two := []prx.Change{{Source: prx.Source{Kind: "builds", Repo: "r"}, Key: "b/1"}, {Source: prx.Source{Kind: "builds", Repo: "r"}, Key: "b/2"}}
 
 	a := handle(t, rt, prx.CallNotify, prx.Call{Page: "p", State: mount.State, Effect: first.Effects[0], Changes: two})
 	if string(a.State["root.0"]) != "2" {

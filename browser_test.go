@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 var fruits = []string{"apple", "banana", "cherry", "damson", "elder", "fig", "grape"}
@@ -101,7 +101,7 @@ func TestTheBrowserRendersTheServersTreeByteForByte(t *testing.T) {
 	}
 
 	if string(local.Cells["root.0"]) != `"about"` {
-		t.Fatalf("the gateway isn't told the tab: %v", local.Cells)
+		t.Fatalf("the host isn't told the tab: %v", local.Cells)
 	}
 
 	same(t, remote.Tree, bp.Tree())

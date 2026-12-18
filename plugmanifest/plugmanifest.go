@@ -1,6 +1,6 @@
-// Package plugmanifest is piperun's part of a plugin's manifest.yaml: the
+// Package plugmanifest is prx's part of a plugin's manifest.yaml: the
 // keys plugkit leaves to the product, each with its check, and the types
-// piperun reads them into. Pass Extensions to plugkit's manifest.ParseWith,
+// a host reads them into. Pass Extensions to plugkit's manifest.ParseWith,
 // repository.Options, store.Store, build and bundle; read the kept keys
 // from Manifest.Extra with Read.
 package plugmanifest
@@ -17,7 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// The keys piperun owns.
+// The keys prx owns.
 const (
 	KeyLogo        = "logo"
 	KeyColor       = "color"
@@ -28,16 +28,16 @@ const (
 	KeyNativeBuild = "native_build"
 )
 
-// EntryKeys are the keys of piperun's a repository manifest's entry may set.
+// EntryKeys are the keys of prx's that a repository manifest's entry may set.
 var EntryKeys = []string{KeyLogo, KeyColor} //nolint:gochecknoglobals // a list to read
 
 // KindMeta is a plugin of schemas alone.
 const KindMeta = "meta"
 
-// ErrManifest is a manifest piperun refuses.
+// ErrManifest is a manifest prx refuses.
 var ErrManifest = errors.New("manifest")
 
-// Extensions are piperun's keys with their checks and the files of the
+// Extensions are prx's keys with their checks and the files of the
 // plugin's directory they name, which go into its zip; any other key
 // plugkit doesn't read is refused with its line.
 func Extensions() manifest.Extensions {
@@ -77,10 +77,10 @@ func schemaFiles(n *yaml.Node) []string {
 	return out
 }
 
-// Keys are piperun's keys, sorted.
+// Keys are prx's keys, sorted.
 func Keys() []string { return slices.Sorted(maps.Keys(Extensions())) }
 
-// Values are piperun's keys of one manifest, read.
+// Values are prx's keys of one manifest, read.
 type Values struct {
 	Logo  Logo
 	Color Color
@@ -94,7 +94,7 @@ type Values struct {
 	NativeBuild bool
 }
 
-// Read reads piperun's keys of extra, a manifest's Extra, and checks what
+// Read reads prx's keys of extra, a manifest's Extra, and checks what
 // the key checks leave: schemas and ack_timeout belong to a plugin of kind
 // meta, and a color holds its themes' inks (ErrColor when it alone fails).
 func Read(kind string, extra map[string]yaml.Node) (Values, error) {
@@ -143,10 +143,10 @@ func Read(kind string, extra map[string]yaml.Node) (Values, error) {
 }
 
 // ErrColor is a color its nodes' text and icon wouldn't read on: a value
-// that is wrong, not one a newer piperun might read.
+// that is wrong, not one a newer prx might read.
 var ErrColor = errors.New("color")
 
-// EntryRefusal says which keys of a repository manifest's entry piperun
+// EntryRefusal says which keys of a repository manifest's entry prx
 // doesn't take there, or nil: an entry sets logo and color alone.
 func EntryRefusal(extra map[string]yaml.Node) error {
 	var bad []string

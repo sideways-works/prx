@@ -16,7 +16,7 @@ import (
 // the same components: it takes over from the server's first render once
 // it holds the same tree, state and data, then renders tabs, filters,
 // sorting and paging over what it read itself. A read it lacks goes to the
-// gateway as data, a writing action to the server; it answers patches.
+// host as data, a writing action to the server; it answers patches.
 
 // WorkerIn is one message the page's host sends the worker for a page:
 // start it from the server's render, an event, a read's answer, cells the
@@ -52,7 +52,7 @@ const (
 
 // WorkerOut is the worker's answer: the tree it started with, or a patch;
 // the reads it lacks; a writing event for the server; the cells it
-// changed, for the gateway to keep; and a refusal's words.
+// changed, for the host to keep; and a refusal's words.
 type WorkerOut struct {
 	Tree    *Node                      `json:"tree,omitempty"`
 	Ops     []Op                       `json:"ops,omitempty"`
@@ -77,7 +77,7 @@ type BrowserPage struct {
 	cancel context.CancelFunc
 	tree   Node
 	cells  map[string]json.RawMessage
-	// sent are the cells the gateway holds as the worker last told it.
+	// sent are the cells the host holds as the worker last told it.
 	sent  map[string]json.RawMessage
 	push  func(WorkerOut)
 	timer *time.Timer
@@ -186,7 +186,7 @@ func (bp *BrowserPage) handle(in WorkerIn) WorkerOut {
 	case WorkerCells:
 		bp.s.loadCells(in.Cells)
 
-		// what the server set, the gateway holds already
+		// what the server set, the host holds already
 		maps.Copy(bp.sent, in.Cells)
 	case WorkerSettle:
 		bp.s.settle(in.Action)
@@ -197,7 +197,7 @@ func (bp *BrowserPage) handle(in WorkerIn) WorkerOut {
 		out.Problem = in.Problem
 	case WorkerProps:
 		bp.s.reopen(in.Env.Props)
-		// the gateway starts the page's state anew too
+		// the host starts the page's state anew too
 		clear(bp.sent)
 	case WorkerClose:
 		bp.close()
@@ -466,7 +466,7 @@ func (bp *BrowserPage) needs() []Need {
 	return out
 }
 
-// deltas are the cells the gateway doesn't hold as they are now.
+// deltas are the cells the host doesn't hold as they are now.
 func (bp *BrowserPage) deltas() map[string]json.RawMessage {
 	var out map[string]json.RawMessage
 
@@ -482,7 +482,7 @@ func (bp *BrowserPage) deltas() map[string]json.RawMessage {
 	}
 
 	// a component that went takes its cells with it in the server's next
-	// render; the gateway isn't told
+	// render; the host isn't told
 	return out
 }
 

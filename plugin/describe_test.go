@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sideways-works/piperun/prx"
-	"github.com/sideways-works/piperun/prx/plugin"
+	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/plugin"
 )
 
 // A plugin whose pages embed elements of its own ships their module in
@@ -52,7 +52,7 @@ func TestDescribeKeepsTheModuleBesideThePages(t *testing.T) {
 
 // shout is a server function: a test calls it plainly, as its source is.
 func shout(ctx context.Context, n int) prx.Future[string] {
-	// piperun:use-server
+	// prx:use-server
 	return prx.Resolve(prx.UseDependency[Notifier](ctx).Notify(n))
 }
 

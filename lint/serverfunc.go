@@ -11,12 +11,11 @@ import (
 
 // The packages the rules know by their objects.
 const (
-	UIPath      = "github.com/sideways-works/piperun/prx"
-	PluginPath  = UIPath + "/plugin"
-	PiperunPath = UIPath + "/piperun"
+	UIPath     = "github.com/sideways-works/prx"
+	PluginPath = UIPath + "/plugin"
 )
 
-// ServerFunc is a function whose body starts with `// piperun:use-server`.
+// ServerFunc is a function whose body starts with `// prx:use-server`.
 type ServerFunc struct {
 	Decl     *ast.FuncDecl
 	File     *ast.File

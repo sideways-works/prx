@@ -2,7 +2,7 @@
 
 package plugin
 
-import "github.com/sideways-works/piperun/prx"
+import "github.com/sideways-works/prx"
 
 // Init, in the browser's worker, serves the app's pages there: options
 // are the server's, and the build replaces them with stubs.

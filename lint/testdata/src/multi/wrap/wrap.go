@@ -1,4 +1,4 @@
-// Package wrap isn't a UI package, and uses server code of one. // want package:"multi/wrap imports multi/server \\(server.Repos uses server.repos uses piperun.From\\)"
+// Package wrap isn't a UI package, and uses server code of one. // want package:"multi/wrap imports multi/server \\(server.Repos uses server.repos uses hostclient.From\\)"
 package wrap
 
 import (

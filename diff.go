@@ -115,20 +115,20 @@ func sameJSON(a, b json.RawMessage) bool {
 	return bytes.Equal(x.Bytes(), y.Bytes())
 }
 
-// Limits on a tree piperun takes from a plugin.
+// Limits on a tree the host takes from a plugin.
 const (
 	MaxNodes = 5000
 	MaxDepth = 32
 )
 
 var (
-	errTree    = errors.New("the tree isn't one piperun draws")
-	errUnknown = errors.New("an element piperun doesn't have")
+	errTree    = errors.New("the tree isn't one the host draws")
+	errUnknown = errors.New("an element the host doesn't have")
 )
 
-// Validate says why a tree isn't one piperun draws: an element outside
+// Validate says why a tree isn't one the host draws: an element outside
 // the vocabulary, keys missing or used twice, a link that isn't a path in
-// piperun or an https address, a value that isn't a key, cell or scalar,
+// the host or an https address, a value that isn't a key, cell or scalar,
 // or a tree too large or too deep.
 func Validate(n *Node) error {
 	seen := map[string]bool{}
@@ -150,7 +150,7 @@ func validate(n *Node, depth int, seen map[string]bool, count *int) error {
 	case n.Key == "" || len(n.Key) > 1024 || seen[n.Key]:
 		return fmt.Errorf("%w: element %q: every element has a key of its own", errTree, n.Key)
 	case n.Props.Href != "" && !safeHref(n.Props.Href):
-		return fmt.Errorf("%w: link %q: a path in piperun or an https address", errTree, n.Props.Href)
+		return fmt.Errorf("%w: link %q: a path in the host or an https address", errTree, n.Props.Href)
 	case n.Type == TypeLogo && !pluginName.MatchString(n.Props.Name):
 		return fmt.Errorf("%w: logo %q: a plugin's name", errTree, n.Props.Name)
 	case n.Props.Icon != "" && !slices.Contains(Icons, n.Props.Icon):
@@ -185,7 +185,7 @@ func validate(n *Node, depth int, seen map[string]bool, count *int) error {
 // pluginName is a plugin's name, as a logo names it.
 var pluginName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
-// safeHref is a path in piperun (not another host's, //…) or an https
+// safeHref is a path in the host (not another host's, //…) or an https
 // address.
 func safeHref(h string) bool {
 	if strings.ContainsAny(h, "\\\x00\r\n\t ") {

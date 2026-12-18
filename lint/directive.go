@@ -1,16 +1,16 @@
 // Package lint holds the analyzers that keep an extension's UI code where
 // it can run: server code in the plugin's process, the rest wherever a
 // page runs, the browser's worker included. The same rules run as a
-// golangci-lint module plugin, as a vettool, in the plugin build and in
-// `piperun plugin build`.
+// golangci-lint module plugin, as a vettool, and in a host's plugin
+// build.
 //
 // The default rules:
 //   - a server function (a function whose body starts with
-//     `// piperun:use-server`) takes a context.Context first and returns
+//     `// prx:use-server`) takes a context.Context first and returns
 //     prx.Future[T]; its arguments and T are encodable as JSON (no func,
 //     chan or interface value); it is no method of a receiver that holds
 //     state;
-//   - prx.UseDependency, piperun's client and the plugin's secrets are used
+//   - prx.UseDependency, a host's client and the plugin's secrets are used
 //     in server code alone: a UseServer body, a server function, a
 //     plugin.Provide constructor and what only those call;
 //   - code that may run in the browser uses nothing of a server-only
@@ -24,8 +24,8 @@
 //     import prx is server code as a whole once it uses server code.
 //
 // Pedantic, every function of a UI package (one that imports prx)
-// says where it runs, with `// piperun:use-server` or
-// `// piperun:use-client` first in its body; a use-client function that
+// says where it runs, with `// prx:use-server` or
+// `// prx:use-client` first in its body; a use-client function that
 // uses server code, or calls a server function and drops its future,
 // fails.
 package lint
@@ -40,7 +40,7 @@ import (
 const (
 	UseServer = "use-server"
 	UseClient = "use-client"
-	prefix    = "// piperun:"
+	prefix    = "// prx:"
 )
 
 // Directive is what a function's body starts with: where it runs, and the

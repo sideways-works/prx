@@ -1,4 +1,4 @@
-module github.com/sideways-works/piperun/prx/plugmanifest
+module github.com/sideways-works/prx/plugmanifest
 
 go 1.27.1
 

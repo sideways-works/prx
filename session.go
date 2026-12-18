@@ -92,7 +92,7 @@ type session struct {
 	onSet func(name string, raw json.RawMessage)
 	dirty func()
 
-	// checked are the accesses the gateway said the caller holds; wrote
+	// checked are the accesses the host said the caller holds; wrote
 	// says server code ran that may have written.
 	checked map[string]bool
 	wrote   bool
@@ -569,7 +569,7 @@ func (s *session) named(e Input) outcome {
 		return s.write(a, e)
 	}
 
-	// an action the page declares needs an access the gateway checks: the
+	// an action the page declares needs an access the host checks: the
 	// browser sends it there rather than handle it
 	if s.where == Browser && slices.ContainsFunc(s.page.Actions, func(a *ActionDef) bool { return a.Name == e.Action }) {
 		return outcome{toServer: true, restore: true}
@@ -637,7 +637,7 @@ func (s *session) callBound(f ServerFunc) outcome {
 		return outcome{toServer: true, hooks: []string{f.id}}
 	}
 
-	// the gateway checked what it requires against the element
+	// the host checked what it requires against the element
 	if err := f.invoke(true); err != nil {
 		return outcome{problem: problemOf(err)}
 	}

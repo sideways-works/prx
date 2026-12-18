@@ -28,14 +28,14 @@ const (
 )
 
 // CallHandler answers one call as a plugin's program does: its name and
-// request in, its answer out. An answer of {"host": [...]} asks piperun
+// request in, its answer out. An answer of {"host": [...]} asks the host
 // for host calls; the handler then runs again with the request and their
 // answers in "host_answers".
 type CallHandler func(call string, in []byte) ([]byte, error)
 
-// Call is what piperun sends a page's calls: the page, who opens it, in
+// Call is what the host sends a page's calls: the page, who opens it, in
 // which language and about which record, the call's time, and the state
-// and data the gateway keeps for the page. A ui call may carry an event
+// and data the host keeps for the page. A ui call may carry an event
 // to apply; a notify, the effect to run and the changes its watches saw;
 // a source call, the server run to join; a read call, the read and its
 // arguments.
@@ -60,7 +60,7 @@ type Call struct {
 // Answer is the plugin's: the state, the tree, the reads' answers it
 // rendered from, the extension's words when the call rendered from
 // scratch, and, when a handler refused the event, why. Effects and
-// Servers name the page's effects and server runs, for the gateway to
+// Servers name the page's effects and server runs, for the host to
 // run; a notify's Watches are what its effect watches now. A read
 // answers Value or Error.
 type Answer struct {
@@ -292,7 +292,7 @@ func (r *Runtime) read(ctx context.Context, c Call, host Host) Answer {
 }
 
 // callServer runs a server function the browser's render asked for: the
-// gateway checked the caller holds what it requires, as a read's access.
+// host checked the caller holds what it requires, as a read's access.
 func (r *Runtime) callServer(ctx context.Context, c Call, host Host, f serverEntry) Answer {
 	s := newSession(ctx, PageDef{Name: c.Page}, Server, Env{Caller: c.Caller, Lang: c.Lang, Props: c.Props, At: c.At})
 	s.host, s.deps, s.plain = host, r.Deps, r.PlainCalls

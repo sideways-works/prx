@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-// Type is an element of the vocabulary piperun draws.
+// Type is an element of the vocabulary the host draws.
 type Type string
 
 // The elements.
@@ -77,7 +77,7 @@ const (
 	TypeMeter    Type = "meter"
 )
 
-// Types are every element piperun draws.
+// Types are every element the host draws.
 var Types = []Type{
 	TypeStack, TypeRow, TypeGrid, TypeSection, TypeHeading, TypeText, TypeLink, TypeButton,
 	TypeForm, TypeField, TypeSelect, TypeCheckbox, TypeTable, TypeTableRow, TypeStatus,
@@ -90,7 +90,7 @@ var Types = []Type{
 }
 
 // Node is one element of a tree. Its key is stable across renders: an
-// explicit one ([Node.Keyed]) is unique among its siblings, and piperun
+// explicit one ([Node.Keyed]) is unique among its siblings, and the host
 // prefixes it with its parents' keys; an element without one is keyed by
 // its place.
 type Node struct {
@@ -122,9 +122,9 @@ type Props struct {
 	// Tone is a text's (muted, strong, mono) or a button's (primary, danger).
 	Tone string `json:"tone,omitempty"`
 	// Status is a chip's state: passed, failed, running and the others
-	// piperun shows builds in.
+	// the host shows its states in.
 	Status string `json:"status,omitempty"`
-	// Href is a link's, a download's or an image's: a path in piperun or an
+	// Href is a link's, a download's or an image's: a path in the host or an
 	// https address.
 	Href string `json:"href,omitempty"`
 	// On is the action an interaction sends: a button's click, a form's
@@ -133,7 +133,7 @@ type Props struct {
 	// it in both runtimes.
 	On string `json:"on,omitempty"`
 	// Server says which of the element's actions run a server function, and
-	// the access each requires beyond the page's: the gateway checks it
+	// the access each requires beyond the page's: the host checks it
 	// before the event reaches the plugin.
 	Server map[string]string `json:"server,omitempty"`
 	// Arg goes with a button's action, as the event's value.
@@ -457,7 +457,7 @@ func Subheading(text Words) Node { return el(TypeHeading, Props{Text: new(text.w
 // Text is a paragraph.
 func Text(text Words) Node { return el(TypeText, Props{Text: new(text.words())}) }
 
-// Link goes to a path in piperun or an https address.
+// Link goes to a path in the host or an https address.
 func Link(text Value, href string) Node { return el(TypeLink, Props{Text: new(text), Href: href}) }
 
 // Button does on when pressed ([OnClick]).
@@ -501,7 +501,7 @@ func Table(columns []Value, rows ...Node) Node {
 // TableRow is one row of a table, an element per column.
 func TableRow(cells ...Node) Node { return el(TypeTableRow, Props{}, cells...) }
 
-// Status is a chip in one of piperun's states, with its words.
+// Status is a chip in one of the host's states, with its words.
 func Status(status string, text Words) Node {
 	return el(TypeStatus, Props{Status: status, Text: new(text.words())})
 }
@@ -543,7 +543,7 @@ func List(items ...Node) Node { return el(TypeList, Props{}, items...) }
 // text the entry's name and the others its details.
 func Item(children ...Node) Node { return el(TypeItem, Props{}, children...) }
 
-// Image shows the picture at src, a path in piperun or an https address,
+// Image shows the picture at src, a path in the host or an https address,
 // as a small thumbnail that opens it; alt says what it shows.
 func Image(alt Value, src string) Node { return el(TypeImage, Props{Text: new(alt), Href: src}) }
 

@@ -1,4 +1,4 @@
-module github.com/sideways-works/piperun/prx/lint
+module github.com/sideways-works/prx/lint
 
 go 1.27.1
 

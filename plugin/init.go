@@ -9,12 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // Init is a plugin's main. With `describe` it writes the describe answer;
-// with `serve <socket>` it serves the gateway's calls over the socket until
-// the gateway closes it; with another call of its own, it answers it from
+// with `serve <socket>` it serves the host's calls over the socket until
+// the host closes it; with another call of its own, it answers it from
 // standard input to standard output. Options or a graph that can't work
 // fail here, before anything runs.
 func Init(app prx.Component, opts ...Option) {

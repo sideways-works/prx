@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // keyAll keys every element by its place, as a render does.

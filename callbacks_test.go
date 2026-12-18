@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // basket takes every kind of callback: a click, a tab's change, a form's
@@ -264,7 +264,7 @@ func orders(c *prx.Ctx) prx.Node {
 }
 
 // A server function bound to a button says what it requires in the tree,
-// for the gateway to check; it runs on the server, and in the browser goes
+// for the host to check; it runs on the server, and in the browser goes
 // there, shown pending meanwhile.
 func TestAServerFunctionOnAButtonGoesToTheServer(t *testing.T) {
 	rt := &prx.Runtime{App: app(prx.Page("orders", "viewer", orders))}
@@ -281,7 +281,7 @@ func TestAServerFunctionOnAButtonGoesToTheServer(t *testing.T) {
 
 	e := prx.Input{Key: "root/cancel", Action: "@click"}
 
-	// the gateway checked the button's access before this call
+	// the host checked the button's access before this call
 	if a := handleWith(t, rt, prx.CallUI, prx.Call{Page: "orders", State: first.State, Event: &e}, fakeHost{}); string(a.State["root.0"]) != "1" {
 		t.Fatalf("the server function didn't run: %s", a.State)
 	}
@@ -310,7 +310,7 @@ func TestAServerFunctionOnAButtonGoesToTheServer(t *testing.T) {
 }
 
 // A closure that calls a server function goes to the server whole in the
-// browser; there, the gateway is asked whether the caller holds what it
+// browser; there, the host is asked whether the caller holds what it
 // requires first, and a refusal reaches the page with the state as it
 // was.
 func TestAServerFunctionAClosureCallsIsCheckedFirst(t *testing.T) {
@@ -335,7 +335,7 @@ func TestAServerFunctionAClosureCallsIsCheckedFirst(t *testing.T) {
 	}
 
 	if len(calls) != 1 || calls[0].Call != prx.HostRequire || calls[0].Key != "orders:cancel" {
-		t.Fatalf("the gateway wasn't asked first: %+v", calls)
+		t.Fatalf("the host wasn't asked first: %+v", calls)
 	}
 
 	held := handleWith(t, rt, prx.CallUI, prx.Call{Page: "orders", State: first.State, Event: &e}, fakeHost{holds: []string{"orders:cancel"}})

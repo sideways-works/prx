@@ -16,9 +16,9 @@ type workerIn struct {
 }
 
 // RunWorker serves the app's pages in the browser's worker and never
-// returns: the host calls piperunPlugin.call with a message's JSON and
+// returns: the host calls prxPlugin.call with a message's JSON and
 // gets the answer's, and hears what a page changes on its own through
-// piperunPush(pageID, json). piperunReady is called once it can be called.
+// prxPush(pageID, json). prxReady is called once it can be called.
 func RunWorker(app Component) {
 	var (
 		mu    sync.Mutex
@@ -38,7 +38,7 @@ func RunWorker(app Component) {
 		if in.Op == WorkerStart {
 			id := in.PageID
 			bp, out := StartPage(app, in.WorkerIn, func(o WorkerOut) {
-				js.Global().Call("piperunPush", id, answerJSON(o))
+				js.Global().Call("prxPush", id, answerJSON(o))
 			})
 
 			if bp != nil {
@@ -64,9 +64,9 @@ func RunWorker(app Component) {
 		return answerJSON(bp.Handle(in.WorkerIn))
 	})
 
-	js.Global().Set("piperunPlugin", js.ValueOf(map[string]any{"call": call}))
+	js.Global().Set("prxPlugin", js.ValueOf(map[string]any{"call": call}))
 
-	if ready := js.Global().Get("piperunReady"); ready.Type() == js.TypeFunction {
+	if ready := js.Global().Get("prxReady"); ready.Type() == js.TypeFunction {
 		ready.Invoke()
 	}
 

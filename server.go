@@ -94,7 +94,7 @@ type serverOpts struct{ requires string }
 
 // Requires is the access a server function needs beyond the page's own:
 // a role, a core permission, the extension's own or a contract's. The
-// gateway checks it before the server runs it.
+// host checks it before the server runs it.
 func Requires(access string) ServerOption { return func(o *serverOpts) { o.requires = access } }
 
 // ServerFunc is a server function a component made with [UseServer]: call
@@ -118,7 +118,7 @@ type ServerFunc struct {
 //
 // As a function, fn(ctx) error is what UseServer answers, to call or to
 // hand to an element: it runs when called, its writes checked as the
-// person viewing, after the gateway checked they hold what [Requires]
+// person viewing, after the host checked they hold what [Requires]
 // names.
 func UseServer[F func(context.Context) | func(context.Context) error](c *Ctx, fn F, opts ...ServerOption) ServerFunc {
 	id := c.hook("server")
@@ -164,7 +164,7 @@ func (f ServerFunc) Pending() bool {
 	return f.c != nil && f.c.p.s.pendingHook(f.id)
 }
 
-// invoke runs the function; checked says the gateway checked what it
+// invoke runs the function; checked says the host checked what it
 // requires for this event already.
 func (f ServerFunc) invoke(checked bool) error {
 	s := f.c.p.s
@@ -192,9 +192,9 @@ func (f ServerFunc) invoke(checked bool) error {
 	return err
 }
 
-// HostRequire is the host call that asks the gateway whether the person
+// HostRequire is the host call that asks the host whether the person
 // viewing holds an access, before server code that requires it runs; the
-// gateway records each answer.
+// host records each answer.
 const HostRequire = "page.require"
 
 // RequireError is an access the person viewing doesn't hold.
@@ -202,7 +202,7 @@ type RequireError struct{ Access string }
 
 func (r *RequireError) Error() string { return "your role doesn't allow this: it needs " + r.Access }
 
-// require asks the gateway whether the caller holds access, once a page.
+// require asks the host whether the caller holds access, once a page.
 func (s *session) require(access string) error {
 	if access == "" {
 		return nil
@@ -450,10 +450,10 @@ func kept[T any](s *session, c *Ctx, id, name string) (Future[T], bool) {
 // build that wasn't rewritten.
 const hostRead = "ui.host"
 
-// Transport is the host the context's server code calls piperun through,
+// Transport is the host the context's server code calls the host through,
 // as the person viewing; writes says the calls write, which a render, and
-// code that isn't server code, may not. It is piperun's client's, never an
-// extension's.
+// code that isn't server code, may not. It is a host's client's, never a
+// plugin's.
 func Transport(ctx context.Context, writes bool) Host { return ctxHost{ctx: ctx, writes: writes} }
 
 type ctxHost struct {

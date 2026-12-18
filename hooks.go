@@ -91,7 +91,7 @@ func Mount(c *Ctx, key string, child Component) Node {
 	return n
 }
 
-// State is a cell of a page's state: a hook's value that the gateway keeps
+// State is a cell of a page's state: a hook's value that the host keeps
 // between calls and the browser's worker keeps in memory. It formats
 // itself, and an element given the state itself shows its value and
 // follows it: a change patches that value alone.
@@ -273,7 +273,7 @@ type ActionDef struct {
 func Action(name, access string) *ActionDef { return &ActionDef{Name: name, Access: access} }
 
 // WriteAction is an action that writes: its handler always runs on the
-// server, after the gateway checked the caller holds access.
+// server, after the host checked the caller holds access.
 //
 // Deprecated: write in a server function ([UseServer]).
 func WriteAction(name, access string) *ActionDef {
@@ -442,7 +442,7 @@ var (
 	ErrRead = errors.New("prx: the read failed")
 )
 
-// Reader is a read a page makes, by name: the gateway checks the caller
+// Reader is a read a page makes, by name: the host checks the caller
 // holds its access before it runs, and it only reads.
 type Reader[T any] struct {
 	name   string
@@ -464,7 +464,7 @@ var reads = map[string]readEntry{}
 // Read declares a read: its name, unique in the plugin, the access it
 // needs, and what it does. Declare it once, at the package's level.
 //
-// Deprecated: read in a server function, through piperun's client.
+// Deprecated: read in a server function, through the host's client.
 func Read[T any](name, access string, fn func(q *Query) (T, error)) *Reader[T] {
 	if _, dup := reads[name]; dup {
 		panic("prx: two reads named " + name)
@@ -502,7 +502,7 @@ func dataID(name string, args []any) string {
 }
 
 // DataID names a read with its arguments as JSON, as a page's render
-// names it: the gateway keeps the answers a worker asked for by it.
+// names it: the host keeps the answers a worker asked for by it.
 func DataID(name string, args []json.RawMessage) string {
 	if len(args) == 0 {
 		return name

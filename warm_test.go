@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // countFruits counts the fruits holding a letter.

@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/sideways-works/piperun/prx/piperun"
 )
 
 // provider is one Provide: the type it provides and the constructor that
@@ -34,7 +32,6 @@ var (
 var (
 	ctxType     = reflect.TypeFor[context.Context]()
 	secretsType = reflect.TypeFor[Secrets]()
-	clientType  = reflect.TypeFor[*piperun.Client]()
 	errType     = reflect.TypeFor[error]()
 )
 
@@ -72,8 +69,16 @@ func newProvider(t reflect.Type, constructor any) (provider, error) {
 }
 
 // root says whether every constructor may ask for t without a provider:
-// the context, the secrets and piperun's client.
-func root(t reflect.Type) bool { return t == ctxType || t == secretsType || t == clientType }
+// the context, the secrets and what the host gives ([Given]).
+func root(t reflect.Type) bool {
+	if t == ctxType || t == secretsType {
+		return true
+	}
+
+	_, ok := givenBy(t)
+
+	return ok
+}
 
 // check checks a graph without building anything: every type a
 // constructor needs is provided once, and nothing needs itself.
@@ -193,8 +198,10 @@ func (c *container) get(ctx context.Context, t reflect.Type) (reflect.Value, err
 		return reflect.ValueOf(&ctx).Elem(), nil
 	case secretsType:
 		return reflect.ValueOf(&c.secrets).Elem(), nil
-	case clientType:
-		return reflect.ValueOf(piperun.New()), nil
+	}
+
+	if build, ok := givenBy(t); ok {
+		return reflect.ValueOf(build()), nil
 	}
 
 	if v, ok := c.built[t]; ok {

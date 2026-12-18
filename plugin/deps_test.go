@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
-	"github.com/sideways-works/piperun/prx/plugin"
+	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/plugin"
 )
 
 // The types a test's graph provides.
@@ -181,5 +181,29 @@ func TestDependenciesAreBuiltLazilyOnceAndClosedInReverse(t *testing.T) {
 
 	if strings.Join(log.closed, " ") != "cache db" {
 		t.Fatalf("closed %v, not in reverse", log.closed)
+	}
+}
+
+// HostClient is a host's client as a test gives it.
+type HostClient struct{}
+
+// A type the host's package gives is one every constructor may ask for
+// with no provider: the graph check finds it.
+func TestAGivenTypeNeedsNoProvider(t *testing.T) {
+	needs := plugin.Provide[*Other](func(*HostClient) *Other { return &Other{} })
+
+	if _, err := plugin.New(empty, needs); !errors.Is(err, plugin.ErrGraph) {
+		t.Fatalf("a type nobody gives: %v", err)
+	}
+
+	plugin.Given(func() *HostClient { return &HostClient{} })
+
+	p, err := plugin.New(empty, needs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

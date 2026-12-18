@@ -1,5 +1,5 @@
-// Package prx (piperun extension) describes an extension's UI in Go,
-// for piperun to draw with its own components.
+// Package prx describes a plugin's UI in Go, for the host that runs the
+// plugin to draw with its own components.
 //
 // A page is a [Component]: a function of its hooks that answers its tree.
 // The app's root answers its pages ([Pages], [Page]); a plugin's main hands
@@ -8,7 +8,7 @@
 //	func counter(c *prx.Ctx) prx.Node {
 //		count := prx.UseState(c, 0)
 //		save := prx.UseServer(c, func(ctx context.Context) error {
-//			return piperun.From(ctx).State.Put(ctx, "", "count", count.Get())
+//			return store.From(ctx).Put(ctx, "count", count.Get())
 //		}, prx.Requires("counter:write"))
 //
 //		return prx.Stack(
@@ -19,6 +19,10 @@
 //		)
 //	}
 //
+// Here store stands for a host's client package: server code reads and
+// writes the host's data through it, and it asks the host through
+// [Transport].
+//
 // Events are closures ([OnClick], [OnChange], [OnSubmit], [OnPage],
 // [OnClose]) that run where the component runs. Server work runs in the
 // plugin's process alone:
@@ -27,7 +31,7 @@
 //     showing it as state;
 //   - [UseServer] with fn(ctx) error is a server function to call or hand
 //     to an element, checked against what it [Requires];
-//   - a function whose body starts with // piperun:use-server is a server
+//   - a function whose body starts with // prx:use-server is a server
 //     function that answers a [Future]: in the browser, a call to the
 //     plugin's process, pending until it answers.
 //
@@ -44,7 +48,7 @@
 // render whose hooks changed fails.
 //
 // The same components run in two places. In the plugin's server process,
-// the [Runtime] answers each call from the cells and reads the gateway
+// the [Runtime] answers each call from the cells and reads the host
 // keeps for the page: a render, an event, an effect's run, a read, or a
 // server run that lasts as long as the page. Compiled to WebAssembly, they
 // run in the browser's worker ([StartPage]), which takes over from the
@@ -52,13 +56,13 @@
 // paging locally, asks the server what its server functions answer, and
 // sends it the events that reach server code.
 //
-// The elements are a fixed set that piperun maps to its own: layout
+// The elements are a fixed set that the host maps to its own: layout
 // ([Stack], [Row], [Grid], [Section], [Heading], [Text]), [Link], [Button],
 // forms ([Form], [Field], [Select], [Checkbox], [Submit]), tables and lists
 // with paging ([Table], [TableRow], [List], [Item]), [Status] chips,
 // time-series [Chart]s, [Empty] and [Loading] states, [Dialog]s, [Tabs],
 // [Image]s, [Download]s and plugins' [Logo]s. There is no raw HTML, no
-// script and no style: piperun gives every page its theme, phone layout,
+// script and no style: the host gives every page its theme, phone layout,
 // right-to-left reading and accessibility.
 //
 // Words are the extension's translation keys ([T]), which it ships in

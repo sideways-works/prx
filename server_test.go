@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // double and odd are server functions as the plugin's build leaves them:

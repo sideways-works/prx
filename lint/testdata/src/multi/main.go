@@ -5,7 +5,7 @@ import (
 	"multi/pages/a"
 	"multi/server"
 
-	"github.com/sideways-works/piperun/prx/plugin"
+	"github.com/sideways-works/prx/plugin"
 )
 
 func main() { plugin.Init(a.Page, plugin.Provide[*server.Store](server.Open)) }

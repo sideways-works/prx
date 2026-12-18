@@ -15,7 +15,7 @@ func TestTheModuleNeedsNothingElse(t *testing.T) {
 	}
 
 	mod := string(data)
-	if !strings.HasPrefix(mod, "module github.com/sideways-works/piperun/prx\n") {
+	if !strings.HasPrefix(mod, "module github.com/sideways-works/prx\n") {
 		t.Fatalf("go.mod names another module:\n%s", mod)
 	}
 

@@ -65,7 +65,7 @@ func (r *serverRun) broadcast(name string, raw json.RawMessage) {
 }
 
 // host is the host of a page the run serves: their calls are one
-// viewer's, as each process serves one. The gateway answers reads alone.
+// viewer's, as each process serves one. The host answers reads alone.
 func (r *serverRun) host() Host {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -98,7 +98,7 @@ func (r *Runtime) Running() int {
 }
 
 // source joins a page to a server run, starting it when none runs, and
-// sends the page each change of its cells until the gateway ends the call.
+// sends the page each change of its cells until the host ends the call.
 func (r *Runtime) source(ctx context.Context, c Call, host Host) (Answer, error) {
 	key := c.Page + "\x00" + string(mustJSON(c.Props)) + "\x00" + c.Server
 	sub := &sourceSub{host: host, pending: map[string]json.RawMessage{}, wake: make(chan struct{}, 1)}

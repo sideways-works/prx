@@ -7,29 +7,16 @@ import (
 	"sync"
 )
 
-// Source is something of piperun's a page can watch: the gateway holds
-// the subscription for the open page, checked as its viewer.
+// Source is something of the host's a page can watch: the host holds the
+// subscription for the open page, checked as its viewer. Kind names what
+// it is, among the kinds the host offers; Repo, Build and Job say which,
+// as that kind reads them. A host's client package makes its sources.
 type Source struct {
 	Kind  string `json:"kind"`
 	Repo  string `json:"repo,omitempty"`
 	Build string `json:"build,omitempty"`
 	Job   string `json:"job,omitempty"`
 }
-
-// The kinds of sources.
-const (
-	SourceBuilds = "builds"
-	SourceLog    = "log"
-)
-
-// Builds are the builds of a repository: one changes when it starts,
-// moves or ends, and when one of its jobs is claimed, ends a step or ends.
-func Builds(repo string) Source { return Source{Kind: SourceBuilds, Repo: repo} }
-
-// JobLog is a job's log of a build, from its first attempt's first line:
-// each change is lines of one attempt, {"attempt", "offset", "next",
-// "lines"}, keyed by the attempt's number.
-func JobLog(build, job string) Source { return Source{Kind: SourceLog, Build: build, Job: job} }
 
 // ID names a source.
 func (s Source) ID() string { return s.Kind + ":" + s.Repo + ":" + s.Build + ":" + s.Job }
@@ -73,7 +60,7 @@ func (r *effectRun) watching() []Source {
 }
 
 // Watch is a source's changes, for an effect to range over. On the server
-// the gateway holds the subscription, and each run of the effect gets the
+// the host holds the subscription, and each run of the effect gets the
 // changes since the last, the channel closing after them; the plugin may
 // rest in between. In the browser the server delivers them, and the
 // channel closes when the effect ends.

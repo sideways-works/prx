@@ -5,18 +5,18 @@ import (
 	"context"
 	"strings"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // count is a server function.
 func count(ctx context.Context, q string) prx.Future[int] { // want count:"server function"
-	// piperun:use-server
+	// prx:use-server
 	return prx.Resolve(len(q))
 }
 
 // page runs wherever the page does.
 func page(c *prx.Ctx) prx.Node {
-	// piperun:use-client
+	// prx:use-client
 	n := count(c, "q")
 
 	save := prx.UseServer(c, func(ctx context.Context) error {
@@ -32,16 +32,16 @@ func page(c *prx.Ctx) prx.Node {
 
 // dropped calls a server function and drops what it answers.
 func dropped(c *prx.Ctx) {
-	// piperun:use-client
+	// prx:use-client
 	count(c, "lost") // want `dropped drops the future of server function count: keep it, or await it`
 }
 
 // helper says nothing about where it runs.
-func helper() string { return "x" } // want `say where helper runs: // piperun:use-server or // piperun:use-client first in its body`
+func helper() string { return "x" } // want `say where helper runs: // prx:use-server or // prx:use-client first in its body`
 
 // leaks is use-client, yet uses server code.
 func leaks(ctx context.Context) {
-	// piperun:use-client
+	// prx:use-client
 	_ = prx.UseDependency[string](ctx) // want `prx.UseDependency is server code: use it in a UseServer body or a server function`
 }
 

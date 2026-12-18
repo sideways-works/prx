@@ -11,11 +11,16 @@ import (
 )
 
 // ServerOnly are the packages code that may run in the browser can't use:
-// a database, the network, other programs, and piperun's client.
+// a database, the network and other programs. A host's client package
+// says it is one with a [ServerOnlyMark] comment.
 var ServerOnly = []string{
 	"database/sql", "database/sql/driver", "net", "net/http", "net/http/httputil", "net/rpc", "net/smtp", "crypto/tls", "os/exec",
-	PiperunPath,
 }
+
+// ServerOnlyMark is the comment, on a line of its own in one of its files,
+// that makes a package server code as a whole: a host's client, which
+// asks the host for its data.
+const ServerOnlyMark = "//prx:server-only"
 
 // split are packages whose server parts a browser's build leaves out by
 // their build constraints: they count as the browser's.
@@ -23,7 +28,11 @@ var split = []string{UIPath, PluginPath}
 
 // serverPackage is a package code in the browser can't use, and the
 // shortest chain of imports that makes it one.
-type serverPackage struct{ Chain []string }
+// Marked says the package marked itself with [ServerOnlyMark].
+type serverPackage struct {
+	Chain  []string
+	Marked bool
+}
 
 func (*serverPackage) AFact() {}
 
@@ -54,16 +63,16 @@ var Pedantic = newAnalyzer("prxpedantic", true)
 
 func newAnalyzer(name string, pedantic bool) *analysis.Analyzer {
 	doc := "prx keeps an extension's UI code where it can run: server functions return prx.Future, " +
-		"take what JSON encodes and hold no state; prx.UseDependency, piperun's client, the secrets and server-only packages " +
+		"take what JSON encodes and hold no state; prx.UseDependency, a host's client, the secrets and server-only packages " +
 		"stay in server code"
 	if pedantic {
-		doc += "; every function of a UI package says where it runs, with // piperun:use-server or // piperun:use-client"
+		doc += "; every function of a UI package says where it runs, with // prx:use-server or // prx:use-client"
 	}
 
 	a := &analysis.Analyzer{
 		Name:       name,
 		Doc:        doc,
-		URL:        "https://github.com/sideways-works/piperun/blob/main/docs/writing-plugins/described-ui.md#the-linter",
+		URL:        "https://github.com/sideways-works/prx/blob/main/docs/linter.md",
 		FactTypes:  []analysis.Fact{new(serverPackage), new(serverObject), new(serverFunction)},
 		ResultType: reflect.TypeFor[int](),
 	}
@@ -79,6 +88,13 @@ func newAnalyzer(name string, pedantic bool) *analysis.Analyzer {
 // the package has.
 func run(pass *analysis.Pass, pedantic bool) (any, error) {
 	files := own(pass)
+
+	if marked(files) {
+		pass.ExportPackageFact(&serverPackage{Chain: []string{pass.Pkg.Path()}, Marked: true})
+
+		return 0, nil
+	}
+
 	uiPkg := imports(pass.Pkg, UIPath) || imports(pass.Pkg, PluginPath)
 
 	// a UI package says where each declaration runs; any other is the
@@ -128,6 +144,28 @@ func own(pass *analysis.Pass) []*ast.File {
 	}
 
 	return out
+}
+
+// marked says whether one of the files carries [ServerOnlyMark].
+func marked(files []*ast.File) bool {
+	for _, f := range files {
+		for _, cg := range f.Comments {
+			for _, c := range cg.List {
+				if c.Text == ServerOnlyMark {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+// markedPackage says whether pkg marked itself server-only.
+func markedPackage(pass *analysis.Pass, pkg *types.Package) bool {
+	var f serverPackage
+
+	return pass.ImportPackageFact(pkg, &f) && f.Marked
 }
 
 func imports(pkg *types.Package, path string) bool {
@@ -223,8 +261,9 @@ func clientUsesIn(pass *analysis.Pass, c *code, d ast.Decl) {
 			pass.Reportf(id.Pos(), "prx.UseDependency is server code: use it in a UseServer body or a server function")
 		case path == PluginPath && (obj.Name() == "Secrets" || obj.Name() == "Secret"):
 			pass.Reportf(id.Pos(), "the plugin's secrets (%s) are server code: read them in a plugin.Provide constructor or a server function", obj.Name())
-		case path == PiperunPath:
-			pass.Reportf(id.Pos(), "piperun's client (piperun.%s) is server code: use it in a UseServer body or a server function", obj.Name())
+		case markedPackage(pass, obj.Pkg()):
+			pass.Reportf(id.Pos(), "%s.%s is a host's client, which is server code: use it in a UseServer body or a server function",
+				obj.Pkg().Name(), obj.Name())
 		case pass.ImportObjectFact(obj, &so):
 			pass.Reportf(id.Pos(), "%s.%s is server code, which a browser can't run (%s): use it in a UseServer body or a server function",
 				obj.Pkg().Name(), obj.Name(), so.String())
@@ -255,7 +294,7 @@ func pedanticFile(pass *analysis.Pass, c *code, f *ast.File) {
 		}
 
 		if _, ok := DirectiveOf(pass.Fset, f, fd); !ok {
-			pass.Reportf(fd.Name.Pos(), "say where %s runs: // piperun:use-server or // piperun:use-client first in its body", fd.Name.Name)
+			pass.Reportf(fd.Name.Pos(), "say where %s runs: // prx:use-server or // prx:use-client first in its body", fd.Name.Name)
 
 			continue
 		}

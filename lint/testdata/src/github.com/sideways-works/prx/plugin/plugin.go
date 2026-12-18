@@ -1,7 +1,7 @@
-// Package plugin is a stand-in for piperun's prx/plugin.
+// Package plugin is a stand-in for prx/plugin.
 package plugin
 
-import "github.com/sideways-works/piperun/prx"
+import "github.com/sideways-works/prx"
 
 type Option func()
 

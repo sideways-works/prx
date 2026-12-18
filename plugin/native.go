@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // Provide provides the type T, built by constructor: a function of the

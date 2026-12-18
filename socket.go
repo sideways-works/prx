@@ -13,7 +13,7 @@ import (
 )
 
 // Frame is one line on an extension's socket: a JSON object and a newline,
-// of a Type. The gateway starts a call (FrameCall, with Call and In) or a
+// of a Type. The host starts a call (FrameCall, with Call and In) or a
 // notify (FrameNotify: an event for an open page's effect, with In),
 // answers the host calls the plugin asks for (FrameHost, with Host) with
 // FrameAnswers, and may give up on a call (FrameCancel); the plugin ends
@@ -55,8 +55,8 @@ type Live interface {
 	Handle(ctx context.Context, call string, in []byte, host Host) ([]byte, error)
 }
 
-// Serve answers the calls the gateway sends on the socket at sock, which
-// the gateway listens on, until it closes the connection: each call in a
+// Serve answers the calls the host sends on the socket at sock, which
+// the host listens on, until it closes the connection: each call in a
 // goroutine of its own, so the handler must keep nothing between calls.
 // The host calls an answer asks for go over the same connection, and the
 // handler runs again in this process with their answers.
@@ -76,7 +76,7 @@ func ServeLive(sock string, handle CallHandler, live Live) error {
 }
 
 func serveConn(conn net.Conn, handle CallHandler, live Live) error {
-	defer conn.Close() //nolint:errcheck // the gateway went away
+	defer conn.Close() //nolint:errcheck // the host went away
 
 	s := &server{enc: json.NewEncoder(conn), calls: map[uint64]*callState{}}
 	dec := json.NewDecoder(bufio.NewReaderSize(conn, 64<<10))
@@ -167,7 +167,7 @@ func (s *server) close(id uint64) {
 }
 
 // deliver hands a call its host answers or its cancel; a full channel is
-// a gateway sending out of turn, and the frame is dropped.
+// a host sending out of turn, and the frame is dropped.
 func (s *server) deliver(f Frame) {
 	s.mu.Lock()
 	cs, ok := s.calls[f.ID]
@@ -206,7 +206,7 @@ func (s *server) send(f Frame) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 
-	_ = s.enc.Encode(f) //nolint:errcheck,errchkjson // a gateway gone reads nothing
+	_ = s.enc.Encode(f) //nolint:errcheck,errchkjson // a host gone reads nothing
 }
 
 // end sends a call's last frame.
@@ -248,7 +248,7 @@ func (s *server) serveLive(ctx context.Context, f Frame, cs *callState, live Liv
 	}()
 
 	if ctx.Err() != nil && err == nil {
-		// a call the gateway ended, such as a page's server run, ends quietly
+		// a call the host ended, such as a page's server run, ends quietly
 		err = errCancelled
 	}
 
@@ -291,15 +291,15 @@ func (h *sockHost) Ask(c HostCall, out any) error {
 	}
 }
 
-// maxRounds bounds the rounds of host calls of one call, as piperun does.
+// maxRounds bounds the rounds of host calls of one call, as the host does.
 const maxRounds = 8
 
 var (
 	errRounds    = fmt.Errorf("prx: still asking for host calls after %d rounds", maxRounds)
-	errCancelled = errors.New("prx: the gateway gave up on the call")
+	errCancelled = errors.New("prx: the host gave up on the call")
 	errPanicked  = errors.New("prx: the call panicked")
 	errNotJSON   = errors.New("prx: the answer isn't JSON")
-	errAnswers   = errors.New("prx: the gateway's answers don't read")
+	errAnswers   = errors.New("prx: the host's answers don't read")
 )
 
 func rounds(f Frame, ch chan Frame, handle CallHandler, send func(Frame)) (out []byte, err error) {
@@ -353,7 +353,7 @@ func rounds(f Frame, ch chan Frame, handle CallHandler, send func(Frame)) (out [
 	}
 }
 
-// withAnswers is the request again, with the host answers piperun sent.
+// withAnswers is the request again, with the host answers the host sent.
 func withAnswers(in []byte, answers json.RawMessage) ([]byte, error) {
 	obj := map[string]json.RawMessage{}
 	if len(in) > 0 {

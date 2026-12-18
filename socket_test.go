@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 var errNoCall = errors.New("no such call")
 
-// gatewayEnd listens where Serve dials and answers the plugin's end of
+// hostEnd listens where Serve dials and answers the plugin's end of
 // the connection, its frames read one line each.
-func gatewayEnd(t *testing.T, handle prx.CallHandler) (net.Conn, *json.Encoder, *bufio.Scanner, chan error) {
+func hostEnd(t *testing.T, handle prx.CallHandler) (net.Conn, *json.Encoder, *bufio.Scanner, chan error) {
 	t.Helper()
 
 	dir, err := os.MkdirTemp(os.Getenv("XDG_RUNTIME_DIR"), "ui-") //nolint:usetesting // a socket's path must stay short
@@ -74,7 +74,7 @@ func next(t *testing.T, sc *bufio.Scanner) prx.Frame {
 // answers doesn't hold up another, the answers carry the call's id, and
 // a handler's failure, can't-tell and panic each end only their call.
 func TestServeAnswersCallsAtOnceOverOneConnection(t *testing.T) {
-	conn, enc, sc, served := gatewayEnd(t, func(call string, in []byte) ([]byte, error) {
+	conn, enc, sc, served := hostEnd(t, func(call string, in []byte) ([]byte, error) {
 		switch call {
 		case "asks":
 			if strings.Contains(string(in), "host_answers") {
@@ -134,7 +134,7 @@ func TestServeAnswersCallsAtOnceOverOneConnection(t *testing.T) {
 	closed(t, conn, served)
 }
 
-// closed closes the gateway's end and waits for Serve to end cleanly.
+// closed closes the host's end and waits for Serve to end cleanly.
 func closed(t *testing.T, conn net.Conn, served chan error) {
 	t.Helper()
 
@@ -146,14 +146,14 @@ func closed(t *testing.T, conn net.Conn, served chan error) {
 			t.Fatalf("serve ended with %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("serve didn't end when the gateway closed")
+		t.Fatal("serve didn't end when the host closed")
 	}
 }
 
-// A call the gateway gives up on while it waits for host answers ends
-// without answering, and Serve ends cleanly when the gateway closes.
+// A call the host gives up on while it waits for host answers ends
+// without answering, and Serve ends cleanly when the host closes.
 func TestServeDropsACancelledCall(t *testing.T) {
-	conn, enc, sc, served := gatewayEnd(t, func(string, []byte) ([]byte, error) {
+	conn, enc, sc, served := hostEnd(t, func(string, []byte) ([]byte, error) {
 		return []byte(`{"host":[{"call":"state.get","key":"k"}]}`), nil
 	})
 
@@ -181,9 +181,9 @@ func TestServeDropsACancelledCall(t *testing.T) {
 }
 
 // A frame of a type the plugin doesn't know is refused, by its id, and the
-// connection serves on: a gateway newer than the plugin breaks nothing.
+// connection serves on: a host newer than the plugin breaks nothing.
 func TestServeRefusesAFrameOfUnknownType(t *testing.T) {
-	conn, enc, sc, served := gatewayEnd(t, func(string, []byte) ([]byte, error) { return []byte(`{"ok":true}`), nil })
+	conn, enc, sc, served := hostEnd(t, func(string, []byte) ([]byte, error) { return []byte(`{"ok":true}`), nil })
 
 	if err := enc.Encode(map[string]any{"type": "notify", "id": 4, "page": "p"}); err != nil {
 		t.Fatal(err)

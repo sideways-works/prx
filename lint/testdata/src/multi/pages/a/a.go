@@ -9,7 +9,7 @@ import (
 	"multi/server"
 	"multi/wrap"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // Page shows the records.
@@ -22,8 +22,8 @@ func Page(c *prx.Ctx) prx.Node {
 		_ = wrap.Repos(ctx)
 	})
 
-	_ = server.Repos(c) // want `server.Repos is server code, which a browser can't run \(server.Repos uses server.repos uses piperun.From\): use it in a UseServer body or a server function`
-	_ = wrap.Repos(c)   // want `wrap.Repos is server code, which a browser can't run \(multi/pages/a imports multi/wrap imports multi/server \(server.Repos uses server.repos uses piperun.From\)\): use it in a UseServer body or a server function`
+	_ = server.Repos(c) // want `server.Repos is server code, which a browser can't run \(server.Repos uses server.repos uses hostclient.From\): use it in a UseServer body or a server function`
+	_ = wrap.Repos(c)   // want `wrap.Repos is server code, which a browser can't run \(multi/pages/a imports multi/wrap imports multi/server \(server.Repos uses server.repos uses hostclient.From\)\): use it in a UseServer body or a server function`
 
 	return components.Card(recs[0])
 }

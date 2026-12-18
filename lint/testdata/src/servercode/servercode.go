@@ -7,9 +7,9 @@ import (
 
 	"servercode/db"
 
-	"github.com/sideways-works/piperun/prx"
-	"github.com/sideways-works/piperun/prx/piperun"
-	"github.com/sideways-works/piperun/prx/plugin"
+	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/plugin"
+	"hostclient"
 )
 
 type store struct{}
@@ -31,8 +31,8 @@ func dsnHost() string { return strings.ToLower("DB") }
 
 // repos is a server function: the client is its own.
 func repos(ctx context.Context) prx.Future[[]string] { // want repos:"server function"
-	// piperun:use-server
-	seen, _ := piperun.From(ctx).Access.Repos(ctx)
+	// prx:use-server
+	seen, _ := hostclient.From(ctx).Access.Repos(ctx)
 
 	return prx.Resolve(seen)
 }
@@ -40,12 +40,12 @@ func repos(ctx context.Context) prx.Future[[]string] { // want repos:"server fun
 func page(c *prx.Ctx) prx.Node {
 	prx.UseServer(c, func(ctx context.Context) {
 		_ = prx.UseDependency[*store](ctx)
-		_, _ = piperun.From(ctx).Access.Repos(ctx)
+		_, _ = hostclient.From(ctx).Access.Repos(ctx)
 		_, _ = db.Fetch("https://example.com")
 	})
 
 	_ = prx.UseDependency[*store](c) // want `prx.UseDependency is server code: use it in a UseServer body or a server function`
-	_ = piperun.From(c)              // want `piperun's client \(piperun.From\) is server code: use it in a UseServer body or a server function`
+	_ = hostclient.From(c)           // want `hostclient.From is a host's client, which is server code: use it in a UseServer body or a server function`
 	_ = db.Name()                    // want `db.Name is server code, which a browser can't run \(servercode imports servercode/db imports net/http\): use it in a UseServer body or a server function`
 
 	return prx.Text(label(c))

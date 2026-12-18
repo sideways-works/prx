@@ -9,7 +9,7 @@ import (
 	"github.com/sideways-works/plugkit/manifest"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sideways-works/piperun/prx/plugmanifest"
+	"github.com/sideways-works/prx/plugmanifest"
 )
 
 // logo and schemas name the files they carry, so a zip keeps them; a
@@ -71,7 +71,7 @@ func extra(t *testing.T, text string) map[string]yaml.Node {
 	return out
 }
 
-func TestPiperunOwnsSevenKeys(t *testing.T) {
+func TestPrxOwnsSevenKeys(t *testing.T) {
 	want := []string{"ack_timeout", "color", "logo", "native_build", "permissions", "schemas", "spec"}
 	if got := plugmanifest.Keys(); !slices.Equal(got, want) {
 		t.Fatalf("keys %v", got)
@@ -143,9 +143,9 @@ func TestEachKeysCheck(t *testing.T) {
 	}
 }
 
-// Read gives piperun's keys as its types, and refuses schemas and
+// Read gives prx's keys as its types, and refuses schemas and
 // ack_timeout outside a meta plugin.
-func TestReadGivesTheKeysAsPiperunsTypes(t *testing.T) {
+func TestReadGivesTheKeysAsItsTypes(t *testing.T) {
 	text := "logo: {dark: dark.svg}\ncolor: transparent\nspec: {port: 8080}\nnative_build: true\n" +
 		"permissions: [{name: reports:read, description: Read reports, default: viewer}]\n"
 
@@ -176,7 +176,7 @@ func TestReadGivesTheKeysAsPiperunsTypes(t *testing.T) {
 }
 
 // A color must hold each theme's ink; one that doesn't is ErrColor, a value
-// that is wrong rather than one this piperun can't read.
+// that is wrong rather than one this prx can't read.
 func TestAColorHoldsItsInks(t *testing.T) {
 	for text, says := range map[string]string{
 		`color: {light: "#cfe8ff", dark: "#123a5c"}`: "",

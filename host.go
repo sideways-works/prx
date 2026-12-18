@@ -7,9 +7,9 @@ import (
 	"fmt"
 )
 
-// HostCall is one thing a page asks piperun for: the same host calls an
+// HostCall is one thing a page asks the host for: the same host calls an
 // extension's routes make, such as reading its own records or what
-// piperun's API holds, each checked as the person viewing the page.
+// the host's API holds, each checked as the person viewing the page.
 type HostCall struct {
 	Call    string          `json:"call"`
 	Meta    string          `json:"meta,omitempty"`
@@ -24,7 +24,7 @@ type HostCall struct {
 	Limit   int             `json:"limit,omitempty"`
 }
 
-// HostAnswer is how one host call went: an error says why piperun refused
+// HostAnswer is how one host call went: an error says why the host refused
 // it, an answer what it gives back.
 type HostAnswer struct {
 	Call   string          `json:"call"`
@@ -34,12 +34,12 @@ type HostAnswer struct {
 }
 
 // Host makes a page's host calls. Ask answers a call's answer decoded
-// into out (nil drops it), or a [*HostError] when piperun refused it.
+// into out (nil drops it), or a [*HostError] when the host refused it.
 type Host interface {
 	Ask(c HostCall, out any) error
 }
 
-// HostError is piperun's refusal of a host call, with why.
+// HostError is the host's refusal of a host call, with why.
 type HostError struct {
 	Call string
 	Why  string

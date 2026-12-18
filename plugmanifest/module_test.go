@@ -25,7 +25,7 @@ func TestTheModuleNeedsPlugkitAndYAMLAlone(t *testing.T) {
 
 	slices.Sort(requires)
 
-	if mod := string(data); !strings.HasPrefix(mod, "module github.com/sideways-works/piperun/prx/plugmanifest\n") ||
+	if mod := string(data); !strings.HasPrefix(mod, "module github.com/sideways-works/prx/plugmanifest\n") ||
 		strings.Contains(mod, "replace") || !slices.Equal(requires, []string{"github.com/sideways-works/plugkit", "go.yaml.in/yaml/v3"}) {
 		t.Fatalf("go.mod requires %v:\n%s", requires, mod)
 	}

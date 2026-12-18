@@ -62,7 +62,7 @@ func Page(name, access string, comp Component, actions ...*ActionDef) PageDef {
 	return PageDef{Name: name, Access: access, Comp: comp, Actions: actions}
 }
 
-// Mount places the page at one of piperun's extension points: nav (a page
+// Mount places the page at one of the host's extension points: nav (a page
 // of its own), nav.main (a fixed slot of the main navigation), settings,
 // build.panel or build.tab (a fixed tab of a build's page). Slot names
 // the fixed slot, title the words its link or tab shows, titles the same
@@ -73,7 +73,7 @@ func (p PageDef) Mount(point, slot, title string, titles map[string]string) Page
 	return p
 }
 
-// Shows sets the question piperun asks before it draws the page's link or
+// Shows sets the question the host asks before it draws the page's link or
 // tab: whether there is anything to show for the mount's props. fn is a
 // server function, run as the viewer; until it answers true, the link or
 // tab stays out. A page drawn in place (build.panel, settings) answers by
@@ -117,14 +117,14 @@ func (p PageInfo) Needs(action string) string {
 	return p.Access
 }
 
-// MountInfo places a described page at one of piperun's extension points.
+// MountInfo places a described page at one of the host's extension points.
 type MountInfo struct {
 	Point  string            `json:"point"`
 	Page   string            `json:"page"`
 	Title  string            `json:"title"`
 	Slot   string            `json:"slot,omitempty"`
 	Titles map[string]string `json:"titles,omitempty"`
-	// Asks says piperun asks the page whether it has anything to show
+	// Asks says the host asks the page whether it has anything to show
 	// before it draws the mount.
 	Asks bool `json:"asks,omitempty"`
 }
@@ -142,7 +142,7 @@ type Described struct {
 	Requires []string `json:"requires,omitempty"`
 }
 
-// Languages are the languages piperun reads, each a locale file an
+// Languages are the languages the host reads, each a locale file an
 // extension ships.
 var Languages = []string{"en", "de", "fr", "he"}
 

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sideways-works/piperun/prx"
-	"github.com/sideways-works/piperun/prx/plugin"
+	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/plugin"
 )
 
 var errNoRecords = errors.New("no records")
@@ -15,7 +15,7 @@ var errNoRecords = errors.New("no records")
 // quarantined says whether the viewer's tenant has anything quarantined:
 // a fake, by the caller and the props it is handed.
 func quarantined(ctx context.Context, props map[string]string) prx.Future[bool] {
-	// piperun:use-server
+	// prx:use-server
 	switch props["repo"] {
 	case "broken":
 		return prx.Reject[bool](errNoRecords)

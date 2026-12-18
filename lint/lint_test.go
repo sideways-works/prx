@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/tools/go/analysis/analysistest"
 
-	"github.com/sideways-works/piperun/prx/lint"
+	"github.com/sideways-works/prx/lint"
 )
 
 // needsGo skips a test that loads packages with the go command where there
@@ -80,29 +80,29 @@ func TestCheckRunsOverAModule(t *testing.T) {
 		}
 	}
 
-	stub, err := os.ReadFile("testdata/src/github.com/sideways-works/piperun/prx/prx.go")
+	stub, err := os.ReadFile("testdata/src/github.com/sideways-works/prx/prx.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	write("uistub/go.mod", "module github.com/sideways-works/piperun/prx\n\ngo 1.27\n")
+	write("uistub/go.mod", "module github.com/sideways-works/prx\n\ngo 1.27\n")
 	write("uistub/ui.go", string(stub))
-	write("go.mod", "module example.com/ext\n\ngo 1.27\n\nrequire github.com/sideways-works/piperun/prx v0.0.0\n\nreplace github.com/sideways-works/piperun/prx => ./uistub\n")
+	write("go.mod", "module example.com/ext\n\ngo 1.27\n\nrequire github.com/sideways-works/prx v0.0.0\n\nreplace github.com/sideways-works/prx => ./uistub\n")
 	write("main.go", `package main
 
 import (
 	"context"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 func double(ctx context.Context, n int) prx.Future[int] {
-	// piperun:use-server
+	// prx:use-server
 	return prx.Resolve(2 * n)
 }
 
 func bad(n int) prx.Future[int] {
-	// piperun:use-server
+	// prx:use-server
 	return prx.Resolve(n)
 }
 
@@ -131,8 +131,8 @@ func main() { _ = double(context.Background(), 1); _ = bad(1) }
 
 	// in a workspace, a module the plugin uses keeps its own rules
 	write("go.work", "go 1.27\n\nuse (\n\t.\n\t./uistub\n)\n")
-	write("uistub/more/more.go", "package more\n\nimport \"github.com/sideways-works/piperun/prx\"\n\nfunc Words() prx.Node { return prx.Text(\"x\") }\n")
-	write("more.go", "package main\n\nimport \"github.com/sideways-works/piperun/prx/more\"\n\nvar _ = more.Words\n")
+	write("uistub/more/more.go", "package more\n\nimport \"github.com/sideways-works/prx\"\n\nfunc Words() prx.Node { return prx.Text(\"x\") }\n")
+	write("more.go", "package main\n\nimport \"github.com/sideways-works/prx/more\"\n\nvar _ = more.Words\n")
 
 	worked, err := lint.Check(context.Background(), dir, true, append(os.Environ(), "GOFLAGS=", "GOWORK="+filepath.Join(dir, "go.work")), ".")
 	if err != nil {

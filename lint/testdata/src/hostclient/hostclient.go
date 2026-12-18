@@ -1,5 +1,7 @@
-// Package piperun is a stand-in for piperun's client.
-package piperun
+// Package hostclient is a stand-in for a host's client.
+package hostclient
+
+//prx:server-only
 
 import "context"
 

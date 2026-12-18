@@ -139,7 +139,7 @@ func (m *marker) uses(id *ast.Ident) []string {
 	switch path := obj.Pkg().Path(); {
 	case path == UIPath && obj.Name() == "UseDependency",
 		path == PluginPath && (obj.Name() == "Secrets" || obj.Name() == "Secret"),
-		path == PiperunPath:
+		markedPackage(m.pass, obj.Pkg()):
 		return []string{qual}
 	case m.pass.ImportObjectFact(obj, &so):
 		return so.Chain

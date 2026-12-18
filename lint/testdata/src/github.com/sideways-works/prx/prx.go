@@ -1,4 +1,4 @@
-// Package prx is a stand-in for piperun's prx: the names the rules know.
+// Package prx is a stand-in for prx: the names the rules know.
 package prx
 
 import "context"

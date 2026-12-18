@@ -1,6 +1,6 @@
-// Command prx-lint runs piperun's UI rules as go vet's tool:
+// Command prx-lint runs prx's rules as go vet's tool:
 //
-//	go install github.com/sideways-works/piperun/prx/lint/cmd/prx-lint
+//	go install github.com/sideways-works/prx/lint/cmd/prx-lint
 //	go vet -vettool=$(which prx-lint) ./...
 //	go vet -vettool=$(which prx-lint) -prx.pedantic ./...
 //
@@ -10,7 +10,7 @@ package main
 import (
 	"golang.org/x/tools/go/analysis/unitchecker"
 
-	"github.com/sideways-works/piperun/prx/lint"
+	"github.com/sideways-works/prx/lint"
 )
 
 func main() { unitchecker.Main(lint.Analyzer) }

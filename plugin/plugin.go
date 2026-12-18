@@ -1,6 +1,6 @@
 // Package plugin is a plugin's entry: main calls Init with the app's root
 // component and the plugin's options, and the same source serves describe,
-// the server process the gateway keeps, and the browser's WebAssembly.
+// the server process the host keeps, and the browser's WebAssembly.
 //
 //	func main() {
 //		plugin.Init(app,
@@ -27,7 +27,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // Option is one of Init's options.
@@ -84,11 +84,13 @@ type Secrets interface {
 	Secret(name string) (string, error)
 }
 
-// SecretsAt is where the sandbox puts the approved secrets, a file each.
-const SecretsAt = "/piperun/secrets"
+// SecretsAt is where a host's sandbox puts the approved secrets, a file
+// each, unless it names another directory in SecretsEnv.
+const SecretsAt = "/run/prx/secrets" //nolint:gosec // a directory, not a credential
 
 // SecretsEnv, when set, names the directory of the approved secrets in
-// place of SecretsAt: a plugin running without a sandbox has no SecretsAt.
-const SecretsEnv = "PIPERUN_SECRETS"
+// place of SecretsAt: a host sets it for a plugin it runs without a
+// sandbox, or that it mounts the secrets elsewhere for.
+const SecretsEnv = "PRX_SECRETS"
 
 var errCall = errors.New("plugin")

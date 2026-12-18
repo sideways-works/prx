@@ -9,10 +9,10 @@ import (
 	"maps"
 	"time"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
-// HostFunc answers a host call, as piperun would: a test's fake.
+// HostFunc answers a host call, as a host would: a test's fake.
 type HostFunc func(c prx.HostCall) prx.HostAnswer
 
 // Ask makes the call and reads its answer into out.
@@ -50,7 +50,7 @@ func (m SecretMap) Secret(name string) (string, error) {
 	return v, nil
 }
 
-// Kit drives an app as the gateway does, in a test: the same options as
+// Kit drives an app as the host does, in a test: the same options as
 // Init, so a test provides its own fakes, and a fake host.
 type Kit struct {
 	Plugin *Plugin
@@ -74,7 +74,7 @@ func NewKit(app prx.Component, host HostFunc, secrets Secrets, opts ...Option) (
 	return &Kit{Plugin: p, Host: host}, nil
 }
 
-// Shows asks a page whether it has anything to show for props, as piperun
+// Shows asks a page whether it has anything to show for props, as the host
 // asks before it draws the page's link or tab.
 func (k *Kit) Shows(ctx context.Context, page string, caller prx.Caller, props map[string]string) (bool, error) {
 	p := &KitPage{k: k, call: prx.Call{Page: page, Caller: caller, Props: props, At: time.Unix(1_800_000_000, 0).UTC()}}
@@ -92,7 +92,7 @@ func (k *Kit) Shows(ctx context.Context, page string, caller prx.Caller, props m
 	return yes, nil
 }
 
-// KitPage is a page the kit opened: what the gateway keeps of it.
+// KitPage is a page the kit opened: what the host keeps of it.
 type KitPage struct {
 	k     *Kit
 	call  prx.Call
@@ -152,7 +152,7 @@ func (p *KitPage) with() prx.Call {
 	return c
 }
 
-// Event applies an event, as the gateway does once it checked it.
+// Event applies an event, as the host does once it checked it.
 func (p *KitPage) Event(ctx context.Context, e prx.Input) (prx.Answer, error) {
 	c := p.with()
 	c.Event = &e

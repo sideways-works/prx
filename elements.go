@@ -133,7 +133,7 @@ func (n Node) Build() Node { return n.tone("build") }
 // Strike draws a text struck through, as something removed.
 func (n Node) Strike() Node { return n.tone("strike") }
 
-// Glyph is one of piperun's glyphs, by name, from [Icons].
+// Glyph is one of the host's glyphs, by name, from [Icons].
 func Glyph(name string) Node { return el(TypeGlyph, Props{Icon: name}) }
 
 // Para is a line of words: its children, texts, links, tags and chips,

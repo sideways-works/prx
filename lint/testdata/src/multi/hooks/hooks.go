@@ -4,7 +4,7 @@ package hooks
 import (
 	"multi/server"
 
-	"github.com/sideways-works/piperun/prx"
+	"github.com/sideways-works/prx"
 )
 
 // UseRecords reads the records where the page runs.
