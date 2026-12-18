@@ -59,8 +59,9 @@ Migrating a host:
   A host that forwards every prop it knows gets `prx.ErrProp`.
 - Refuse a plugin whose describe has a `ui` object without `ui.protocol`,
   or with one below 2: its pages declare no props, so they can't be told
-  apart from pages that take none. A plugin with no `ui` object (one with
-  no pages) is no prx UI, and this doesn't apply to it.
+  apart from pages that take none. Refuse one above your `prx.Protocol`
+  too: its contract is a newer prx's. A plugin with no `ui` object (one
+  with no pages) is no prx UI, and this doesn't apply to it.
 - List your mount points and the props each passes in your plugin docs,
   following the convention in docs/hosting.md.
 - hosttest: add the `props` argument to `Open`, implement `Page.Props`,
