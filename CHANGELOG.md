@@ -3,7 +3,7 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
-## v0.3.0 (unreleased)
+## v0.3.0
 
 ### The bridge
 

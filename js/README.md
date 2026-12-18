@@ -22,7 +22,7 @@ The package is private on GitHub Packages, as `@sideways-works/sideways-ui`
 is. With the same `.npmrc`:
 
 ```sh
-npm install @sideways-works/prx@0.2.0 --save-exact
+npm install @sideways-works/prx@0.3.0 --save-exact
 ```
 
 ## Use it
