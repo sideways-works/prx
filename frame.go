@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// FramePolicy is the Content-Security-Policy a host sends with every file
-// of a plugin's own UI and with its frame document: scripts, workers and
-// fetches from the UI's own origin alone, WebAssembly compiled there, and
-// nothing else. A worker starts from a blob, as a sandboxed frame's opaque
+// FramePolicy is the Content-Security-Policy of a plugin's own UI, written
+// with 'self' for the UI's own origin: scripts, workers and fetches from
+// there alone, WebAssembly compiled there, and nothing else. A host sends
+// [FramePolicyFor] with every file of the UI and with its frame document. A worker starts from a blob, as a sandboxed frame's opaque
 // origin can start no worker from an address. Styles come from the
 // bundle's files and from scripts (constructed style sheets and the CSSOM);
 // inline style elements and attributes are refused.
@@ -20,14 +20,18 @@ const FramePolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
 	"worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src 'self' data:; " +
 	"font-src 'self'; base-uri 'none'; form-action 'none'"
 
-// FramePolicyFor is FramePolicy for a UI that only pages of ancestors,
-// the host's own origins, may frame.
-func FramePolicyFor(ancestors ...string) string {
+// FramePolicyFor is FramePolicy for a UI served from origin, written
+// scheme://host[:port], that only pages of ancestors, the host's own
+// origins, may frame. origin stands beside each 'self': WebKit matches
+// 'self' in a sandboxed frame against the frame's opaque origin, so it
+// would refuse the UI its own fetches and workers.
+func FramePolicyFor(origin string, ancestors ...string) string {
+	p := strings.ReplaceAll(FramePolicy, "'self'", "'self' "+origin)
 	if len(ancestors) == 0 {
-		return FramePolicy + "; frame-ancestors 'none'"
+		return p + "; frame-ancestors 'none'"
 	}
 
-	return FramePolicy + "; frame-ancestors " + strings.Join(ancestors, " ")
+	return p + "; frame-ancestors " + strings.Join(ancestors, " ")
 }
 
 // FrameDocument is the document a host serves at the root of a plugin's

@@ -60,7 +60,7 @@ type uiHost struct {
 func (h uiHost) UI(_ testing.TB, p string) (Served, bool) {
 	policy := h.policy
 	if policy == "" {
-		policy = prx.FramePolicyFor(pageOrigin)
+		policy = prx.FramePolicyFor(uiOrigin, pageOrigin)
 	}
 
 	header := http.Header{
@@ -130,6 +130,7 @@ func TestTheUIChecksFailAHostThatTrustsUnasked(t *testing.T) {
 		"cached as mutable":    bundleServed(uiHost{mutable: true}),
 		"without CORS":         bundleServed(uiHost{noCORS: true}),
 		"another policy":       bundleServed(uiHost{policy: "script-src *"}),
+		"'self' alone":         bundleServed(uiHost{policy: prx.FramePolicy + "; frame-ancestors " + pageOrigin}),
 	} {
 		if !fails(c) {
 			t.Errorf("the kit passes a host that serves the UI %s", name)

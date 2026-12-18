@@ -106,7 +106,7 @@ serve(base, { "content-security-policy": `frame-src ${uiOrigin}` });
 serve(
   base + 1,
   {
-    "content-security-policy": framePolicyFor(hostOrigin),
+    "content-security-policy": framePolicyFor(uiOrigin, hostOrigin),
     "access-control-allow-origin": "*",
     "cache-control": "public, max-age=31536000, immutable",
   },

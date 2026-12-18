@@ -41,14 +41,23 @@ func TestTheFramePolicyGrantsTheUIsOriginAlone(t *testing.T) {
 		}
 	}
 
-	if p := prx.FramePolicyFor("https://forge.example"); p != prx.FramePolicy+"; frame-ancestors https://forge.example" {
+	if p := prx.FramePolicyFor(ui, "https://forge.example"); p != forHost {
 		t.Errorf("for a host: %s", p)
 	}
 
-	if p := prx.FramePolicyFor(); !strings.HasSuffix(p, "; frame-ancestors 'none'") {
+	if p := prx.FramePolicyFor(ui); !strings.HasSuffix(p, "; frame-ancestors 'none'") {
 		t.Errorf("for no host: %s", p)
 	}
 }
+
+const ui = "https://ui.example"
+
+// forHost is the policy of a UI at ui that https://forge.example frames.
+const forHost = "default-src 'none'; script-src 'self' https://ui.example 'wasm-unsafe-eval'; " +
+	"worker-src 'self' https://ui.example blob:; connect-src 'self' https://ui.example; " +
+	"style-src 'self' https://ui.example; img-src 'self' https://ui.example data:; " +
+	"font-src 'self' https://ui.example; base-uri 'none'; form-action 'none'; " +
+	"frame-ancestors https://forge.example"
 
 // The browser client's copy of the policy is this one.
 func TestTheBrowserClientsPolicyIsThisOne(t *testing.T) {
@@ -59,6 +68,15 @@ func TestTheBrowserClientsPolicyIsThisOne(t *testing.T) {
 
 	if !strings.Contains(strings.Join(strings.Fields(string(data)), " "), `"`+prx.FramePolicy+`"`) {
 		t.Errorf("js/src/bridge/policy.ts doesn't hold prx.FramePolicy:\n%s", data)
+	}
+
+	test, err := os.ReadFile("js/test/policy.test.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(strings.Join(strings.Fields(string(test)), " "), `"`+forHost+`"`) {
+		t.Errorf("js/test/policy.test.ts doesn't want the policy FramePolicyFor gives:\n%s", test)
 	}
 }
 

@@ -27,7 +27,7 @@ directory, rename the plugin and its element, and keep the shape.
 
 The plugin is untrusted, as every plugin with a bundle is unless an admin
 trusts it. The host serves `ui/` on an origin of its own under the
-bundle's digest with `prx.FramePolicy`, and frames the element there,
+bundle's digest with `prx.FramePolicyFor`, and frames the element there,
 sandboxed with `allow-scripts` alone. In the frame:
 
 1. The frame document loads `ui/main.js`, which defines the element and

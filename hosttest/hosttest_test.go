@@ -186,7 +186,7 @@ func (kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
 	tb.Helper()
 
 	header := http.Header{
-		"Content-Security-Policy":     {prx.FramePolicyFor(pageOrigin)},
+		"Content-Security-Policy":     {prx.FramePolicyFor(uiOrigin, pageOrigin)},
 		"X-Content-Type-Options":      {"nosniff"},
 		"Cache-Control":               {"public, max-age=31536000, immutable"},
 		"Access-Control-Allow-Origin": {"*"},

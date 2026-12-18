@@ -300,10 +300,14 @@ The host serves the bundle:
   type of its extension and `X-Content-Type-Options: nosniff`. Every other
   path answers 404, the release's other files included;
 - the frame document, `prx.FrameDocument(entry)`, at the bundle's root;
-- every answer with the policy `prx.FramePolicyFor(<the host's
-  origins>)`: prx's `FramePolicy` and `frame-ancestors`. `FramePolicy`
-  allows scripts, workers and fetches from the UI's own origin alone,
-  WebAssembly compiled there, and workers from blobs, and nothing else;
+- every answer with the policy `prx.FramePolicyFor(<the UI's origin>,
+  <the host's origins>)`: prx's `FramePolicy`, the UI's origin beside
+  each `'self'`, and `frame-ancestors`. `FramePolicy` allows scripts,
+  workers and fetches from the UI's own origin alone, WebAssembly
+  compiled there, and workers from blobs, and nothing else. WebKit
+  matches `'self'` in a sandboxed frame against the frame's opaque
+  origin, so without the UI's origin named it refuses the UI's fetches
+  and workers;
 - every answer with `Access-Control-Allow-Origin: *`: a sandboxed frame's
   origin is opaque, so its module scripts, chunks and fetches load in CORS
   mode. The files are no secret.

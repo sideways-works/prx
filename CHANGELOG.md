@@ -64,9 +64,12 @@ Migrating a host:
 - `prx.FramePolicy` is the policy for every answer of a plugin's UI:
   `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;
   connect-src 'self'`, under `default-src 'none'` with the bundle's own
-  styles, images and fonts. `prx.FramePolicyFor(origins...)` adds
-  `frame-ancestors`. The browser client exports the same as
-  `framePolicy` from `@sideways-works/prx/bridge`.
+  styles, images and fonts. `prx.FramePolicyFor(origin, ancestors...)`
+  is what a host sends: the UI's origin beside each `'self'`, as WebKit
+  matches `'self'` in a sandboxed frame against its opaque origin, and
+  `frame-ancestors`, the host's origins. The browser client exports the
+  same as `framePolicy` and `framePolicyFor(origin, ...ancestors)` from
+  `@sideways-works/prx/bridge`.
 - `prx.FrameDocument(entry)` is the document at the bundle's root that
   loads its entry, with no inline script.
 - Untrusted by default: a plugin with a bundle, a module or elements runs

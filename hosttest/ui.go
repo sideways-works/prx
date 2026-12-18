@@ -159,13 +159,19 @@ func bundleServed(h Host) func(testing.TB) {
 }
 
 // servedAsUI checks what every answer of the UI's origin carries: the
-// frame policy, no sniffing, immutable caching, and CORS for the sandboxed
-// frame's module loads.
+// frame policy for that origin, no sniffing, immutable caching, and CORS
+// for the sandboxed frame's module loads.
 func servedAsUI(tb testing.TB, what string, r Served) {
 	tb.Helper()
 
-	if csp := r.Header.Get("Content-Security-Policy"); csp != prx.FramePolicy && !strings.HasPrefix(csp, prx.FramePolicy+"; frame-ancestors ") {
-		tb.Errorf("%s's policy is %q, want prx.FramePolicy", what, csp)
+	origin := ""
+	if u, err := url.Parse(r.URL); err == nil {
+		origin = u.Scheme + "://" + u.Host
+	}
+
+	want := strings.TrimSuffix(prx.FramePolicyFor(origin), "; frame-ancestors 'none'")
+	if csp := r.Header.Get("Content-Security-Policy"); csp != want && !strings.HasPrefix(csp, want+"; frame-ancestors ") {
+		tb.Errorf("%s's policy is %q, want prx.FramePolicyFor(%q, <the host's origins>)", what, csp, origin)
 	}
 
 	if r.Header.Get("X-Content-Type-Options") != "nosniff" {
