@@ -1,0 +1,116 @@
+# Concourse pipeline (team sideways-works): gofmt, go vet, golangci-lint,
+# the tests and the WebAssembly build of all three modules on every push to
+# main and on every release tag v<version>, with the result on the commit.
+# A Go module needs no publishing: the tags are the releases. Every step
+# runs on the cloud workers; only the resource checks stay untagged. Set it
+# with:
+#   fly -t ci set-pipeline --team sideways-works -p prx -c ci/pipeline.yml -l <vars>
+# github_token reads the repository and writes the commit statuses.
+resource_types:
+- name: cogito
+  type: registry-image
+  check_every: 24h
+  source: {repository: pix4d/cogito, tag: "0.12.1"}
+
+resources:
+- name: repo
+  type: git
+  icon: github
+  check_every: 1m
+  source:
+    uri: https://github.com/sideways-works/prx.git
+    branch: main
+    username: x-access-token
+    password: ((github_token))
+- name: release-tag
+  type: git
+  icon: tag
+  check_every: 1m
+  source:
+    uri: https://github.com/sideways-works/prx.git
+    tag_filter: v*
+    username: x-access-token
+    password: ((github_token))
+- name: status
+  type: cogito
+  icon: list-status
+  check_every: never
+  source:
+    owner: sideways-works
+    repo: prx
+    access_token: ((github_token))
+
+# The checks, the same for main and for a tag: the checkout is in repo.
+check-task: &check-task
+  platform: linux
+  image_resource:
+    type: registry-image
+    source: {repository: golang, tag: 1.27.4}
+    version: {digest: "sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf"}
+  inputs: [{name: repo}]
+  caches: [{path: cache}]
+  run:
+    path: bash
+    dir: repo
+    args:
+    - -euc
+    - |
+      cache=$PWD/../cache
+      export GOFLAGS=-trimpath GOCACHE=$cache/go-build GOMODCACHE=$cache/gomod GOLANGCI_LINT_CACHE=$cache/golangci-lint
+
+      # golangci-lint at the version .tool-versions names, checked by its sum
+      gcl=$cache/golangci-lint-2.14.0
+      if [ ! -x "$gcl" ]; then
+        tmp=$(mktemp -d)
+        curl -fsSL -o "$tmp/gcl.tar.gz" https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz
+        echo "ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab  $tmp/gcl.tar.gz" | sha256sum -c -
+        tar -xzf "$tmp/gcl.tar.gz" -C "$tmp"
+        mv "$tmp/golangci-lint-2.14.0-linux-amd64/golangci-lint" "$gcl"
+      fi
+
+      unformatted=$(gofmt -l .)
+      [ -z "$unformatted" ] || { echo "not gofmt'd: $unformatted" >&2; exit 1; }
+
+      for m in . lint plugmanifest; do
+        echo "== $m"
+        (cd "$m" && go vet ./... && "$gcl" run ./... && go test ./...)
+      done
+
+      echo "== the browser's build"
+      GOOS=js GOARCH=wasm go build ./...
+      GOOS=js GOARCH=wasm go build -o "$(mktemp -d)/conformance.wasm" ./hosttest/cmd/prx-conformance
+
+jobs:
+- name: check
+  plan:
+  - get: repo
+    trigger: true
+    tags: [cloud]
+  - put: status
+    inputs: [repo]
+    params: {state: pending}
+    tags: [cloud]
+  - task: check
+    tags: [cloud]
+    config: *check-task
+  on_success: {put: status, inputs: [repo], params: {state: success}, tags: [cloud]}
+  on_failure: {put: status, inputs: [repo], params: {state: failure}, tags: [cloud]}
+  on_error: {put: status, inputs: [repo], params: {state: error}, tags: [cloud]}
+
+# A release tag runs the same checks on the tagged commit.
+- name: release
+  plan:
+  - get: repo
+    resource: release-tag
+    trigger: true
+    tags: [cloud]
+  - put: status
+    inputs: [repo]
+    params: {state: pending, context: release}
+    tags: [cloud]
+  - task: check
+    tags: [cloud]
+    config: *check-task
+  on_success: {put: status, inputs: [repo], params: {state: success, context: release}, tags: [cloud]}
+  on_failure: {put: status, inputs: [repo], params: {state: failure, context: release}, tags: [cloud]}
+  on_error: {put: status, inputs: [repo], params: {state: error, context: release}, tags: [cloud]}
