@@ -251,7 +251,8 @@ type Event = Input
 // Bool is a form value as a checkbox sends it.
 func (e Input) Bool(name string) bool { return e.Values[name] == "true" }
 
-// Caller is who has the page open: a name and a role, never a token.
+// Caller is who has the page open: a name and a role, never a token. The
+// role is the host's own name for it, which prx gives no meaning.
 type Caller struct {
 	Subject string `json:"subject"`
 	Role    string `json:"role"`

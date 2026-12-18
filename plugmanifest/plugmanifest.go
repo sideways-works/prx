@@ -96,8 +96,9 @@ type Values struct {
 
 // Read reads prx's keys of extra, a manifest's Extra, and checks what
 // the key checks leave: schemas and ack_timeout belong to a plugin of kind
-// meta, and a color holds its themes' inks (ErrColor when it alone fails).
-func Read(kind string, extra map[string]yaml.Node) (Values, error) {
+// meta, each permission's default is one of roles, the host's, and a color
+// holds its themes' inks (ErrColor when it alone fails).
+func Read(kind string, extra map[string]yaml.Node, roles Roles) (Values, error) {
 	var (
 		v   Values
 		bad []string
@@ -121,6 +122,11 @@ func Read(kind string, extra map[string]yaml.Node) (Values, error) {
 	read(KeyAckTimeout, func(n *yaml.Node) (err error) { v.AckTimeout, err = ackTimeoutOf(n); return })
 	read(KeyPermissions, func(n *yaml.Node) (err error) { v.Permissions, err = permissionsOf(n); return })
 	read(KeyNativeBuild, func(n *yaml.Node) (err error) { v.NativeBuild, err = nativeBuildOf(n); return })
+
+	if err := roles.Refusal(v.Permissions); err != nil {
+		n := extra[KeyPermissions]
+		bad = append(bad, fmt.Sprintf("line %d: %s: %v", n.Line, KeyPermissions, err))
+	}
 
 	if kind != KindMeta && (len(v.Schemas) > 0 || v.AckTimeout != "") {
 		bad = append(bad, "schemas and ack_timeout belong to a plugin of kind "+KindMeta)
