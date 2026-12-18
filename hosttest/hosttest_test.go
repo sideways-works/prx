@@ -1,0 +1,94 @@
+package hosttest_test
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/hosttest"
+	"github.com/sideways-works/prx/plugin"
+)
+
+// grants are what each of the kit's viewers holds.
+var grants = map[hosttest.Viewer][]string{
+	hosttest.Reader: {hosttest.Read},
+	hosttest.Writer: {hosttest.Read, hosttest.Write},
+}
+
+// kitHost is the smallest host there is: the plugin in the test's own
+// process, driven through plugin.Kit, its accesses checked as a host
+// checks them.
+type kitHost struct{}
+
+type kitPage struct {
+	as   hosttest.Viewer
+	page *plugin.KitPage
+	tree prx.Node
+}
+
+func holds(as hosttest.Viewer, access string) bool { return slices.Contains(grants[as], access) }
+
+func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer) (hosttest.Page, bool) {
+	tb.Helper()
+
+	host := plugin.HostFunc(func(c prx.HostCall) prx.HostAnswer {
+		if c.Call != prx.HostRequire {
+			return prx.HostAnswer{Call: c.Call, ID: c.ID, Error: "no such call"}
+		}
+
+		raw, _ := json.Marshal(holds(as, c.Key)) //nolint:errcheck,errchkjson // a bool
+
+		return prx.HostAnswer{Call: c.Call, ID: c.ID, Answer: raw}
+	})
+
+	kit, err := plugin.NewKit(hosttest.App, host, nil, hosttest.Options()...)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	pages, err := kit.Plugin.Runtime.Pages()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	i := slices.IndexFunc(pages, func(d prx.PageDef) bool { return d.Name == page })
+	if i < 0 || !holds(as, pages[i].Access) {
+		return nil, false
+	}
+
+	p, err := kit.Open(tb.Context(), page, prx.Caller{Subject: string(as), Role: string(as)}, "en", nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return &kitPage{as: as, page: p, tree: p.Last.Tree}, true
+}
+
+func (p *kitPage) Tree() prx.Node { return p.tree }
+
+func (p *kitPage) Cell(id string) json.RawMessage { return p.page.State[id] }
+
+func (p *kitPage) Event(tb testing.TB, e prx.Input) hosttest.Outcome {
+	tb.Helper()
+
+	n := hosttest.Key(tb, p, e.Key)
+	if need := n.Props.Server[e.Action]; need != "" && !holds(p.as, need) {
+		return hosttest.Outcome{Refused: true}
+	}
+
+	a, err := p.page.Event(tb.Context(), e)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	if a.Tree.Type != "" {
+		p.tree = a.Tree
+	}
+
+	return hosttest.Outcome{Problem: a.Problem}
+}
+
+// The kit passes against the smallest host, so a host that fails it
+// fails for what it does.
+func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, kitHost{}) }

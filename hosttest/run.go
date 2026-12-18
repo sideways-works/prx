@@ -1,0 +1,243 @@
+package hosttest
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sideways-works/prx"
+)
+
+// Viewer is who opens a page: both hold [Read], a Writer holds [Write]
+// too.
+type Viewer string
+
+// The kit's viewers.
+const (
+	Reader Viewer = "reader"
+	Writer Viewer = "writer"
+)
+
+// Host is the host under test, serving the reference plugin's pages
+// through its own API, as a browser reaches them.
+type Host interface {
+	// Open renders page from scratch for as, as a browser's first
+	// request does. It answers ok false when the host refuses as the page.
+	Open(tb testing.TB, page string, as Viewer) (p Page, ok bool)
+}
+
+// Page is one open page, as a browser holds it.
+type Page interface {
+	// Tree is the page's tree as the host last drew it.
+	Tree() prx.Node
+	// Cell is a cell's value as the page holds it now.
+	Cell(id string) json.RawMessage
+	// Event sends what an element does: the element's full key, its
+	// action ([prx.Node.Props.On]) and value.
+	Event(tb testing.TB, e prx.Input) Outcome
+}
+
+// Outcome is how the host took an event: applied, refused before the
+// plugin ran it (the viewer lacks the access), or refused by the plugin
+// with its words.
+type Outcome struct {
+	Refused bool
+	Problem *prx.Value
+}
+
+// Run runs every check against h.
+func Run(t *testing.T, h Host) {
+	t.Helper()
+
+	t.Run("a first render holds the page's tree and cells", firstRender(h))
+	t.Run("a page needs its access", pageAccess(h))
+	t.Run("an event changes the page's cells", events(h))
+	t.Run("an event without its access is refused first", eventAccess(h))
+	t.Run("the plugin's refusal reaches the page", refusal(h))
+	t.Run("each page keeps its own state", ownState(h))
+	t.Run("every element reaches the page", everyElement(h))
+}
+
+func open(t *testing.T, h Host, page string, as Viewer) Page {
+	t.Helper()
+
+	p, ok := h.Open(t, page, as)
+	if !ok {
+		t.Fatalf("the host refused %s the page %s", as, page)
+	}
+
+	return p
+}
+
+// Key is the full key of the element of p's tree whose own key is key.
+func Key(tb testing.TB, p Page, key string) prx.Node {
+	tb.Helper()
+
+	tree := p.Tree()
+
+	if n, ok := find(&tree, key); ok {
+		return *n
+	}
+
+	tb.Fatalf("no element %q in the page's tree", key)
+
+	return prx.Node{}
+}
+
+func find(n *prx.Node, key string) (*prx.Node, bool) {
+	if n.Key == key || strings.HasSuffix(n.Key, "/"+key) {
+		return n, true
+	}
+
+	for i := range n.Children {
+		if f, ok := find(&n.Children[i], key); ok {
+			return f, true
+		}
+	}
+
+	return nil, false
+}
+
+func count(t *testing.T, p Page) int {
+	t.Helper()
+
+	var n int
+	if err := json.Unmarshal(p.Cell(CellCount), &n); err != nil {
+		t.Fatalf("the count cell %s: %v", p.Cell(CellCount), err)
+	}
+
+	return n
+}
+
+func click(t *testing.T, p Page, key string) Outcome {
+	t.Helper()
+
+	n := Key(t, p, key)
+
+	return p.Event(t, prx.Input{Key: n.Key, Action: n.Props.On})
+}
+
+func firstRender(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Reader)
+
+		if got := count(t, p); got != 0 {
+			t.Errorf("the count starts at %d", got)
+		}
+
+		add := Key(t, p, KeyAdd)
+		if add.Type != prx.TypeButton || add.Props.On == "" || add.Props.Server[add.Props.On] != Write {
+			t.Errorf("the add button is %+v: want a button whose click needs %s", add, Write)
+		}
+
+		if text := Key(t, p, KeyCount); text.Props.Text == nil || text.Props.Text.Cell != CellCount {
+			t.Errorf("the count shows %+v, want the count's cell", text.Props.Text)
+		}
+	}
+}
+
+func pageAccess(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		if _, ok := h.Open(t, PageWriters, Reader); ok {
+			t.Errorf("a reader opened the writers' page")
+		}
+
+		open(t, h, PageWriters, Writer)
+	}
+}
+
+func events(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Writer)
+
+		if o := click(t, p, KeyAdd); o.Refused || o.Problem != nil {
+			t.Fatalf("a writer's add: %+v", o)
+		}
+
+		if got := count(t, p); got != 1 {
+			t.Fatalf("after the add the count is %d", got)
+		}
+
+		if o := click(t, p, KeyBump); o.Refused || o.Problem != nil {
+			t.Fatalf("a bump: %+v", o)
+		}
+
+		if got := count(t, p); got != 2 {
+			t.Fatalf("after the bump the count is %d", got)
+		}
+	}
+}
+
+func eventAccess(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Reader)
+
+		if o := click(t, p, KeyAdd); !o.Refused {
+			t.Fatalf("a reader's add: %+v", o)
+		}
+
+		if o := click(t, p, KeyBump); o.Refused || o.Problem != nil {
+			t.Fatalf("a reader's bump: %+v", o)
+		}
+
+		if got := count(t, p); got != 1 {
+			t.Fatalf("the refused add counted: %d", got)
+		}
+	}
+}
+
+func refusal(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Writer)
+
+		if o := click(t, p, KeyRefuse); o.Problem == nil || o.Problem.Key != "refused" {
+			t.Fatalf("the refusal: %+v", o)
+		}
+	}
+}
+
+func ownState(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		a := open(t, h, PageCounter, Writer)
+		b := open(t, h, PageCounter, Writer)
+
+		click(t, a, KeyBump)
+		click(t, a, KeyBump)
+		click(t, b, KeyBump)
+
+		if ca, cb := count(t, a), count(t, b); ca != 2 || cb != 1 {
+			t.Fatalf("two pages count %d and %d, want 2 and 1", ca, cb)
+		}
+	}
+}
+
+func everyElement(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageElements, Reader)
+		tree := p.Tree()
+
+		seen := map[prx.Type]bool{}
+
+		var walk func(n prx.Node)
+
+		walk = func(n prx.Node) {
+			seen[n.Type] = true
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+
+		walk(tree)
+
+		for _, want := range prx.Types {
+			if !seen[want] {
+				t.Errorf("the page has no %s", want)
+			}
+		}
+
+		if !slices.Contains(prx.Types, tree.Type) {
+			t.Errorf("the page's root is %q", tree.Type)
+		}
+	}
+}

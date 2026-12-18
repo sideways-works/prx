@@ -1,0 +1,8 @@
+{
+  "title": "Counter",
+  "add": "Add",
+  "bump": "Bump",
+  "refuse": "Refuse",
+  "refused": "The plugin refused this",
+  "writers": "Writers only"
+}
