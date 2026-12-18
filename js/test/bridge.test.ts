@@ -375,6 +375,38 @@ describe("a bridged host", () => {
     s2.close();
   });
 
+  it("ends what a frame asked before it loaded anew", async () => {
+    const { parent, child, iframe } = frame();
+    const signals: AbortSignal[] = [];
+    const { h } = handlers({
+      subscribe: (_topic, _push, signal) => {
+        signals.push(signal);
+      },
+    });
+    const served = serve(h, context, {
+      frame: iframe,
+      origin: "null",
+      window: parent as unknown as Window,
+    });
+    const ports: MessagePort[] = [];
+    child.addEventListener("message", (e) => {
+      const p = (e as MessageEvent).ports[0];
+      if (p) ports.push(p);
+    });
+    child.parent.postMessage({ prx: "prx-bridge-hello", v: 1, nonce: "a" }, hostOrigin);
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    const first = ports[0];
+    if (!first) throw new Error("no port");
+    first.postMessage({ t: "req", id: 1, deadline: 1000, req: { op: "subscribe", topic: "t" } });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+    child.parent.postMessage({ prx: "prx-bridge-hello", v: 1, nonce: "b" }, hostOrigin);
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    expect(signals[0]?.aborted).toBe(true);
+    for (const p of ports) p.close();
+    served.close();
+  });
+
   it("checks again what comes over the port", async () => {
     const { parent, child, iframe } = frame();
     const { h, seen } = handlers();

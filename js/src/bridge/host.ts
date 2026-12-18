@@ -177,10 +177,16 @@ export class Session {
     this.handlers.emit?.(name as keyof Emits, value as never);
   }
 
-  close(): void {
-    this.closed = true;
+  // reset ends every request and subscription of the UI as it was: a
+  // frame that loaded anew holds none of them.
+  reset(): void {
     for (const c of this.open.values()) c.abort("closed");
     this.open.clear();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.reset();
     this.listeners.clear();
   }
 }
@@ -227,8 +233,11 @@ export function serve(handlers: Handlers, context: Context, opts: ServeOptions):
       switch (m.t) {
         case "req":
           void session
-            .request(m.id, m.req, m.deadline, (data) =>
-              p.postMessage({ t: "push", id: m.id, data }),
+            .request(
+              m.id,
+              m.req,
+              m.deadline,
+              (data) => p === port && p.postMessage({ t: "push", id: m.id, data }),
             )
             .then((a) => p === port && p.postMessage({ t: "res", id: m.id, ...a } as Down));
           return;
@@ -258,6 +267,7 @@ export function serve(handlers: Handlers, context: Context, opts: ServeOptions):
       return;
     }
     port?.close();
+    session.reset();
     nonce = e.data.nonce;
     const ch = new MessageChannel();
     port = ch.port1;
