@@ -238,7 +238,9 @@ describe("a direct host", () => {
     await d.host.event("change", { dirty: true });
     await expect(d.host.event("Bad Name")).rejects.toMatchObject({ code: "refused" });
     expect(events).toEqual([["change", { dirty: true }]]);
-    expect(() => direct(h, { ...context, element: { tag: "piperun-button", fields: {} } })).toThrow(BridgeError);
+    expect(() => direct(h, { ...context, element: { tag: "piperun-button", fields: {} } })).toThrow(
+      BridgeError,
+    );
   });
 
   it("refuses everything once closed", async () => {
