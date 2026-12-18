@@ -4,12 +4,14 @@
 # on every release tag v<version>, with the result on the commit. A Go
 # module needs no publishing: the tags are the releases. A tag also
 # publishes the browser client, @sideways-works/prx, at that version to
-# GitHub Packages. Every step
-# runs on the cloud workers; only the resource checks stay untagged. Set it
-# with:
+# GitHub Packages and attaches its npm pack tarball to the tag's GitHub
+# release. Every step runs on the cloud workers; only the resource checks
+# stay untagged. Set it with:
 #   fly -t ci set-pipeline --team sideways-works -p prx -c ci/pipeline.yml -l <vars>
 # github_token reads the repository and writes the commit statuses;
-# npm_write_token (write:packages) reaches the publish step alone.
+# npm_write_token (write:packages) reaches the publish task alone, and
+# github_release_token (contents: write on this repository) the release
+# task alone.
 resource_types:
 - name: cogito
   type: registry-image
@@ -148,10 +150,10 @@ jobs:
   on_failure: {put: status, inputs: [repo], params: {state: failure, context: release}, tags: [cloud]}
   on_error: {put: status, inputs: [repo], params: {state: error, context: release}, tags: [cloud]}
 
-# The browser client goes to GitHub's npm registry at the version its tag
-# names, once the tag's checks passed. Only the publish holds the token:
-# the install's and the build's scripts never see it, and the npmrc names
-# it by its variable, never by its value.
+# Once the tag's checks passed, the browser client goes to GitHub's npm
+# registry at the version its tag names and its npm pack tarball to the
+# tag's GitHub release, the same bytes in both. The build holds no token;
+# the tasks that hold one run no code from the repository.
 - name: publish
   plan:
   - get: source
@@ -159,7 +161,7 @@ jobs:
     trigger: true
     passed: [release]
     tags: [cloud]
-  - task: publish
+  - task: build
     tags: [cloud]
     config:
       platform: linux
@@ -168,18 +170,14 @@ jobs:
         source: {repository: node, tag: 26.13.1}
         version: {digest: "sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac"}
       inputs: [{name: source}]
+      outputs: [{name: pack}]
       caches: [{path: cache}]
-      params:
-        NODE_AUTH_TOKEN: ((npm_write_token))
       run:
         path: bash
         dir: source/js
         args:
         - -euc
         - |
-          token=${NODE_AUTH_TOKEN:-}
-          unset NODE_AUTH_TOKEN
-          [ -n "$token" ] || { echo "NODE_AUTH_TOKEN is empty: the job passes the npm_write_token var" >&2; exit 1; }
           export npm_config_cache=$PWD/../../cache/npm
 
           # The git resource writes the tag it found beside the checkout.
@@ -194,15 +192,125 @@ jobs:
 
           npm ci --no-audit --no-fund
           npm run -s build
+          npm pack --ignore-scripts --pack-destination ../../pack
+          ls -l ../../pack
 
-          npmrc=$PWD/../../npmrc
+  # Only this task holds the npm token. A version already out is not
+  # published again; the release then gets the registry's own tarball.
+  - task: publish
+    tags: [cloud]
+    config:
+      platform: linux
+      image_resource:
+        type: registry-image
+        source: {repository: node, tag: 26.13.1}
+        version: {digest: "sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac"}
+      inputs: [{name: source}, {name: pack}]
+      outputs: [{name: release}]
+      params:
+        NODE_AUTH_TOKEN: ((npm_write_token))
+      run:
+        path: bash
+        args:
+        - -euc
+        - |
+          token=${NODE_AUTH_TOKEN:-}
+          unset NODE_AUTH_TOKEN
+          [ -n "$token" ] || { echo "NODE_AUTH_TOKEN is empty: the job passes the npm_write_token var" >&2; exit 1; }
+          export npm_config_cache=$PWD/cache
+
+          name=$(node -p 'require("./source/js/package.json").name')
+          version=$(node -p 'require("./source/js/package.json").version')
+          file=sideways-works-prx-$version.tgz
+          [ -f "pack/$file" ] || { echo "the build left no pack/$file" >&2; exit 1; }
+          packed=$(tar -xzOf "pack/$file" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); p.name + "@" + p.version')
+          [ "$packed" = "$name@$version" ] || { echo "pack/$file holds $packed, not $name@$version" >&2; exit 1; }
+
+          npmrc=$PWD/npmrc
           printf '%s\n' '@sideways-works:registry=https://npm.pkg.github.com' \
             '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$npmrc"
 
-          # A version already out is done: a rerun of the tag is no failure.
           if [ "$(NODE_AUTH_TOKEN=$token npm view "$name@$version" version --userconfig "$npmrc" 2>/dev/null)" = "$version" ]; then
-            echo "$name $version is already published; nothing to do"
-            exit 0
+            echo "$name $version is already published; the release gets the registry's tarball"
+            NODE_AUTH_TOKEN=$token npm pack "$name@$version" --ignore-scripts --userconfig "$npmrc" --pack-destination release
+          else
+            # ./ makes npm read the path as a file, not as a GitHub user/repo.
+            NODE_AUTH_TOKEN=$token npm publish "./pack/$file" --ignore-scripts --userconfig "$npmrc"
+            echo "published $name $version"
+            cp "pack/$file" release/
           fi
-          NODE_AUTH_TOKEN=$token npm publish --ignore-scripts --userconfig "$npmrc"
-          echo "published $name $version"
+          ls -l release
+
+  # Only this task holds the GitHub token. It creates the tag's release if
+  # there is none and attaches the tarball; a rerun finds it there.
+  - task: release
+    tags: [cloud]
+    config:
+      platform: linux
+      image_resource:
+        type: registry-image
+        source: {repository: node, tag: 26.13.1}
+        version: {digest: "sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac"}
+      inputs: [{name: source}, {name: release}]
+      params:
+        GITHUB_TOKEN: ((github_release_token))
+      run:
+        path: node
+        args:
+        - --input-type=module
+        - -e
+        - |
+          import { createHash } from "node:crypto";
+          import { readFileSync } from "node:fs";
+
+          const token = process.env.GITHUB_TOKEN ?? "";
+          delete process.env.GITHUB_TOKEN;
+          if (!token) throw new Error("GITHUB_TOKEN is empty: the job passes the github_release_token var");
+
+          const repo = "sideways-works/prx";
+          const tag = readFileSync("source/.git/ref", "utf8").trim();
+          const { version } = JSON.parse(readFileSync("source/js/package.json", "utf8"));
+          if (tag !== `v${version}`) throw new Error(`the tag ${tag} names another version than ${version}`);
+          const file = `sideways-works-prx-${version}.tgz`;
+          const body = readFileSync(`release/${file}`);
+          const digest = `sha256:${createHash("sha256").update(body).digest("hex")}`;
+          const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
+
+          const github = (url, init = {}) =>
+            fetch(url.startsWith("https:") ? url : `https://api.github.com/repos/${repo}${url}`, {
+              ...init,
+              headers: {
+                accept: "application/vnd.github+json",
+                authorization: `Bearer ${token}`,
+                "x-github-api-version": "2022-11-28",
+                ...init.headers,
+              },
+            });
+          const json = async (res) => {
+            if (!res.ok) throw new Error(`GitHub answered ${res.status}: ${await res.text()}`);
+            return res.json();
+          };
+
+          let res = await github(`/releases/tags/${tag}`);
+          if (res.status === 404) {
+            res = await github("/releases", {
+              method: "POST",
+              body: JSON.stringify({ tag_name: tag, name: tag, body: `@sideways-works/prx ${version}`, make_latest: "legacy" }),
+            });
+            // another run made it meanwhile
+            if (res.status === 422) res = await github(`/releases/tags/${tag}`);
+          }
+          const release = await json(res);
+
+          const there = release.assets.find((a) => a.name === file);
+          if (there) {
+            if (there.digest === digest) {
+              console.log(`${there.browser_download_url} is already attached\n${integrity}`);
+              process.exit(0);
+            }
+            throw new Error(`${tag} already has a ${file} that differs from this one (${there.digest ?? `${there.size} bytes`}); left as it is`);
+          }
+
+          const upload = `${release.upload_url.replace(/\{.*\}$/, "")}?name=${encodeURIComponent(file)}`;
+          const asset = await json(await github(upload, { method: "POST", headers: { "content-type": "application/gzip" }, body }));
+          console.log(`attached ${asset.browser_download_url}\n${integrity}`);
