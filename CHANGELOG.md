@@ -50,8 +50,9 @@ Migrating a host:
 
 - New manifest key, `ui.bundle: {entry, files: [{path, sha256}]}`, read by
   `plugmanifest` (`Values.UI.Bundle`). Each path is checked as a module's
-  (relative, inside the release, no `.` or `..`), listed once; the entry is
-  a script among them. The files go into the plugin's zip.
+  (relative, inside the release, no `.` or `..`, no control character),
+  listed once; the entry is a script among them. The files go into the
+  plugin's zip.
 - `plugmanifest.CheckBundle(release, bundle)`: each listed file a regular
   file reached through no symbolic link, of its listed SHA-256.
 - `Bundle.Digest()` names the bundle, the path a host serves it under;

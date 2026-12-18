@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -58,10 +59,15 @@ var digest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // CheckBundlePath says whether p may name a file of a bundle: a path
 // inside the plugin's release, relative and slash-separated, with no "."
-// or ".." element, as prx.CheckModulePath reads a module's.
+// or ".." element, as prx.CheckModulePath reads a module's, and no control
+// character, which would let two lists read alike in the digest.
 func CheckBundlePath(p string) error {
 	if !fs.ValidPath(p) || p == "." || strings.Contains(p, `\`) {
 		return fmt.Errorf("%w: %q: a relative path inside the release, slash-separated, with no . or .. element", ErrBundle, p)
+	}
+
+	if strings.ContainsFunc(p, unicode.IsControl) {
+		return fmt.Errorf("%w: %q: no control character", ErrBundle, p)
 	}
 
 	return nil

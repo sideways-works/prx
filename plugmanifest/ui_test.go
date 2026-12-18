@@ -134,6 +134,16 @@ func TestTheDigestNamesTheList(t *testing.T) {
 	if c.Digest() == a.Digest() {
 		t.Error("a renamed file keeps the digest")
 	}
+
+	// One file whose path holds a line of the list would read as a.
+	forged := plugmanifest.Bundle{Entry: "a.js", Files: []plugmanifest.BundleFile{{Path: "a.js\n" + strings.Repeat("0", 64) + "  b.js", SHA256: sum}}}
+	if forged.Digest() != a.Digest() {
+		t.Fatal("the forged list should read as a's")
+	}
+
+	if err := plugmanifest.CheckBundlePath(forged.Files[0].Path); !errors.Is(err, plugmanifest.ErrBundle) {
+		t.Errorf("a path with a line break: %v", err)
+	}
 }
 
 // CheckBundle takes a release whose listed files are regular files of
