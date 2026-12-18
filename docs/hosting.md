@@ -224,6 +224,25 @@ The host:
   the page instead, and passes its `prx-change` events to the action the
   node names.
 
+## A plugin's own UI: the bridge
+
+A plugin's own UI, such as an editor, runs in a frame sandboxed with
+`allow-scripts` alone, on an origin of its own, and reaches the page only
+through `@sideways-works/prx/bridge` (its README has the API). The host's
+side is `serve(handlers, context, {frame, origin})`:
+
+- `call(route, body, signal)` proxies a route relative to the plugin's own
+  routes, with the viewer's identity the host adds. The frame never holds
+  a token.
+- `navigate(href)` gets an address already checked: a path in the app or
+  an http(s) address.
+- `subscribe`, `toast` and `confirm` are the host's own topics, toasts and
+  dialogs; `emit` hears `height`, `shows`, `dirty` and `title`.
+- The frame's address names the host's origin as `#prx-host=<origin>`.
+  The frame takes answers from that origin alone, and the host answers its
+  own frame's window alone, from origin `"null"` when the frame is
+  sandboxed.
+
 ## Conformance
 
 Run `hosttest.Run` in the host's own tests against the host's real API,

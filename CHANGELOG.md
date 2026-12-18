@@ -3,7 +3,50 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
-## v0.2.0 (unreleased)
+## v0.3.0 (unreleased)
+
+### The bridge
+
+- New: `@sideways-works/prx/bridge`, a typed RPC between a plugin's own UI
+  and the page that mounts it, over a MessagePort. Each request has an id
+  and a deadline (`deadline`, 30 seconds unless the caller names one) and
+  can be canceled (`signal`); the host's handler gets an `AbortSignal`
+  that aborts with it.
+- The UI's side, `connect()`: `context()`, `onContext`, `call(route,
+  body)`, `subscribe(topic, on)`, `navigate(href)`, `toast`, `confirm`,
+  and `emit` for `height`, `shows`, `dirty` and `title`. `frameWorker(url)`
+  starts a worker in a sandboxed frame, where the browser refuses one
+  started from an address.
+- The host's side, `serve(handlers, context, {frame, origin})`, wires the
+  UI to the host's own fetch and auth. `call` reaches the plugin's own
+  routes, relative to them; the host adds the viewer's identity, so the UI
+  never holds a credential. `served.update` sends a new theme, language or
+  props at once.
+- Origins are checked on both sides: the frame says hello to the host
+  origin its address names (`#prx-host=<origin>`) and takes an answer only
+  from its parent at that origin; the host answers only its own frame's
+  window from the origin it expects (`"null"` for a sandboxed frame), each
+  load with a new port. Both sides check each request again: a route
+  relative to the plugin's own (no scheme, no `.` or `..`), an address
+  that is an app path or http(s), a value of the right kind for each
+  emit.
+- The same API in a page that trusts the plugin: `direct(handlers,
+  context)` and `attach(element, host)`; `connect(element)` finds the
+  host attached to the element or one around it.
+- Tests in jsdom, and in Chromium, Firefox and WebKit with Playwright
+  (`npm run test:browser`), framing the UI sandboxed on another origin.
+  `ci/pipeline.yml` runs them in Playwright's image.
+
+Migrating a host:
+
+- Nothing changes for pages. To mount a plugin's own UI, frame it
+  sandboxed (`allow-scripts`, no `allow-same-origin`) with
+  `#prx-host=<your origin>` in its address, and call `serve` before the
+  frame loads, with your fetch, auth, router, toasts and dialogs. Size the
+  frame from the `height` emit.
+- Pipeline owner: set the pipeline again for the new `browser` task.
+
+## v0.2.0
 
 ### Roles are the host's
 

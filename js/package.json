@@ -1,7 +1,7 @@
 {
   "name": "@sideways-works/prx",
   "version": "0.2.0",
-  "description": "prx's browser client: the page socket, the tree and its patches, the WebAssembly worker, and a renderer that draws through an adapter",
+  "description": "prx's browser client: the page socket, the tree and its patches, the WebAssembly worker, a renderer that draws through an adapter, and the bridge between a plugin's own UI and its host",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -21,6 +21,11 @@
       "source": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./bridge": {
+      "types": "./dist/bridge/index.d.ts",
+      "source": "./src/bridge/index.ts",
+      "default": "./dist/bridge/index.js"
+    },
     "./worker.js": "./worker.js",
     "./package.json": "./package.json"
   },
@@ -32,11 +37,14 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check . && tsc --noEmit -p tsconfig.json",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "test:browser": "npm run -s build && playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
+    "@playwright/test": "1.63.0",
     "happy-dom": "^21.0.4",
+    "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   }
