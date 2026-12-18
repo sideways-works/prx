@@ -81,11 +81,12 @@ The convention: a prop's name is lower snake case and names a record in
 the host's own words, its readable name first and its id after with
 `_id`, such as `repo` and `repo_id`. A point passes the props of the
 records on its way down, so a nested point's props are its parent's plus
-its own: a repository's tab passes `repo` and `repo_id`, a pull request's
-section in it adds `pull`, and a build's job tab passes the build's props
-plus `job`. A point on no record, such as a home page's card or an admin
-section, passes none. Each host lists its points and their props in its
-own plugin docs and maps its slots onto them; prx keeps no list.
+its own. For example, in one host a build's panel and tab (`build.panel`,
+`build.tab`) pass `repo`, `pipeline` and `build`, and a job's tab adds
+`node`; a point on no record, such as `nav` or `nav.main`, passes the
+page's query plus `page` and `slot`. This is an example of the
+convention, not a list: each host lists its points and their props in
+its own plugin docs and maps its slots onto them; prx keeps no list.
 
 ## Host calls
 
