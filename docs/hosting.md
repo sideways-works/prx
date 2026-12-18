@@ -89,25 +89,30 @@ permissions:
 ```
 
 prx gives a role's name no meaning. The host passes its own roles to
-`plugmanifest.Read`, lowest first, and a default it doesn't list is
-refused:
+`plugmanifest.Read`: `Order`, the roles it grants, lowest first, and `As`,
+the other names it takes, each mapped to one of its roles or to none.
+A default in neither is refused:
 
 ```go
-var roles = plugmanifest.Roles{"viewer", "developer", "maintainer", "admin"}
+var roles = plugmanifest.Roles{
+	Order: []string{"viewer", "developer", "maintainer", "admin"},
+	As:    map[string]string{"display": ""},
+}
 
 v, err := plugmanifest.Read(m.Kind, m.Extra, roles)
 ```
 
-`plugmanifest.Extensions` checks a default's form alone, so a plugin's
-own release checks pass without knowing where it will run.
-`Roles.Holds(role, permission)` says whether a role holds a permission by
-default: the role is the default or above it.
+`roles.Holds(role, permission)` says whether a role holds a permission by
+default: the default is that role or one below it. A default mapped to
+none is held by no role. `plugmanifest.Extensions` checks a default's form
+alone (lower-case words joined by dashes), so a plugin's own release
+checks pass without knowing where it will run.
 
-A host lists every name it takes, including names it maps to none of its
-own roles. A plugin written for another host may name a role this host
-doesn't have, such as `display` above: a token for wall boards that reads
-only the boards it names, not a person's role. A host without such a token
-lists the name and grants it to no one, or maps it to its own board token.
+A plugin written for another host may name a role this host doesn't
+grant, such as `display` above: a token kind for wall boards that reads
+only the boards it names, not a person's role. A host without such a
+token maps the name to none, so no one holds it by default and an admin
+grants it by hand, or maps it to its own board token.
 
 ## Sources
 

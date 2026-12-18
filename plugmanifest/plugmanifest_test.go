@@ -144,49 +144,64 @@ func TestEachKeysCheck(t *testing.T) {
 	}
 }
 
-// roles are a host's, lowest first.
-var roles = plugmanifest.Roles{"guest", "viewer", "maintainer", "admin"}
+// roles are a host's: its own, lowest first, and a name it grants to no
+// one.
+var roles = plugmanifest.Roles{Order: []string{"reader", "developer", "maintainer", "owner"}, As: map[string]string{"display": ""}}
 
-// A default is the host's to read: Read takes the names the host lists
-// and refuses the others, whatever another host calls its roles.
+// A default is the host's to read: Read takes the names the host lists or
+// maps and refuses the others, whatever another host calls its roles.
 func TestADefaultIsOneOfTheHostsRoles(t *testing.T) {
-	text := "permissions: [{name: a:read, description: A, default: viewer}, {name: a:board, description: B, default: display}]\n"
+	text := "permissions: [{name: a:read, description: A, default: reader}, {name: a:board, description: B, default: board}]\n"
 
 	_, err := plugmanifest.Read("extension", extra(t, text), roles)
-	if !errors.Is(err, plugmanifest.ErrManifest) || !strings.Contains(err.Error(), `line 1: permissions: permission: "a:board": its default "display" is none of the host's roles (guest, viewer, maintainer, admin)`) {
+	if !errors.Is(err, plugmanifest.ErrManifest) || !strings.Contains(err.Error(), `line 1: permissions: permission: "a:board": its default "board" is none of the host's roles (reader, developer, maintainer, owner)`) {
 		t.Fatalf("%v", err)
 	}
 
-	if _, err := plugmanifest.Read("extension", extra(t, text), nil); err == nil {
+	if _, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{}); err == nil {
 		t.Fatal("a host that lists no roles took a default")
 	}
 
-	v, err := plugmanifest.Read("extension", extra(t, text), append(plugmanifest.Roles{"display"}, roles...))
+	if _, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{Order: roles.Order, As: map[string]string{"board": "admin"}}); err == nil {
+		t.Fatal("a name mapped to a role the host doesn't grant was taken")
+	}
+
+	v, err := plugmanifest.Read("extension", extra(t, text), plugmanifest.Roles{Order: roles.Order, As: map[string]string{"board": ""}})
 	if err != nil || len(v.Permissions) != 2 {
 		t.Fatalf("%+v %v", v, err)
 	}
 
-	if _, err := plugmanifest.Read("extension", extra(t, "permissions: [{name: a:read, description: A}]\n"), nil); err != nil {
+	if _, err := plugmanifest.Read("extension", extra(t, "permissions: [{name: a:read, description: A}]\n"), plugmanifest.Roles{}); err != nil {
 		t.Fatalf("no default: %v", err)
 	}
 }
 
-// A role holds a permission when it is its default or above it.
+// A role holds a permission when its default is that role or below it; a
+// default mapped to none is held by no one, one mapped to a role as that
+// role.
 func TestARoleAtOrAboveTheDefaultHoldsIt(t *testing.T) {
-	p := plugmanifest.Permission{Name: "a:read", Description: "A", Default: "viewer"}
+	p := plugmanifest.Permission{Name: "a:read", Description: "A", Default: "developer"}
 
-	for role, holds := range map[string]bool{"guest": false, "viewer": true, "admin": true, "owner": false, "": false} {
+	for role, holds := range map[string]bool{"reader": false, "developer": true, "owner": true, "admin": false, "": false} {
 		if got := roles.Holds(role, p); got != holds {
 			t.Errorf("%q holds %v", role, got)
 		}
 	}
 
-	if roles.Holds("admin", plugmanifest.Permission{Name: "a:read"}) {
+	if roles.Holds("owner", plugmanifest.Permission{Name: "a:read"}) {
 		t.Error("a permission with no default is held by default")
 	}
 
-	if roles.Holds("admin", plugmanifest.Permission{Name: "a:read", Default: "display"}) {
-		t.Error("a default the host doesn't list is held")
+	board := plugmanifest.Permission{Name: "a:board", Default: "display"}
+	for _, role := range roles.Order {
+		if roles.Holds(role, board) {
+			t.Errorf("%s holds a default mapped to none", role)
+		}
+	}
+
+	mapped := plugmanifest.Roles{Order: roles.Order, As: map[string]string{"display": "maintainer"}}
+	if mapped.Holds("developer", board) || !mapped.Holds("maintainer", board) || !mapped.Holds("owner", board) {
+		t.Error("a default mapped to maintainer isn't held as maintainer's")
 	}
 }
 
@@ -194,7 +209,7 @@ func TestARoleAtOrAboveTheDefaultHoldsIt(t *testing.T) {
 // ack_timeout outside a meta plugin.
 func TestReadGivesTheKeysAsItsTypes(t *testing.T) {
 	text := "logo: {dark: dark.svg}\ncolor: transparent\nspec: {port: 8080}\nnative_build: true\n" +
-		"permissions: [{name: reports:read, description: Read reports, default: viewer}]\n"
+		"permissions: [{name: reports:read, description: Read reports, default: reader}]\n"
 
 	v, err := plugmanifest.Read("step", extra(t, text), roles)
 	if err != nil {
@@ -202,7 +217,7 @@ func TestReadGivesTheKeysAsItsTypes(t *testing.T) {
 	}
 
 	if v.Logo.ForLight() != "dark.svg" || v.Logo.ForDark() != "dark.svg" || !v.Color.Transparent || string(v.Spec) != `{"port":8080}` ||
-		len(v.Permissions) != 1 || v.Permissions[0].Default != "viewer" || !v.NativeBuild {
+		len(v.Permissions) != 1 || v.Permissions[0].Default != "reader" || !v.NativeBuild {
 		t.Fatalf("%+v", v)
 	}
 
@@ -242,7 +257,7 @@ func TestAColorHoldsItsInks(t *testing.T) {
 		}
 	}
 
-	if v, err := plugmanifest.Read("step", nil, nil); err != nil || v.Spec != nil || !v.Logo.IsZero() || !v.Color.IsZero() {
+	if v, err := plugmanifest.Read("step", nil, plugmanifest.Roles{}); err != nil || v.Spec != nil || !v.Logo.IsZero() || !v.Color.IsZero() {
 		t.Fatalf("none: %+v %v", v, err)
 	}
 }

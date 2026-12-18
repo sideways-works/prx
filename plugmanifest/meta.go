@@ -30,21 +30,41 @@ type Permission struct {
 	Default     string
 }
 
-// Roles are the roles a host grants, lowest first: the names a
-// permission's default may take. Their names are the host's own, opaque
-// to prx. A host lists every name it takes from a manifest, those it maps
-// to no role of its own included: a plugin written for another host may
-// name a role, such as one for a token rather than a person, that this
-// host grants to no one.
-type Roles []string
+// Roles are how a host reads a permission's default. Order is the roles
+// it grants, lowest first; a role holds what its own default names and
+// every default below it. As maps the other names a manifest may give to
+// one of Order, or to "" for none: a plugin written for another host may
+// name a role this host doesn't grant, such as a token kind rather than a
+// person's role. The names are the host's own, opaque to prx. A default
+// that is in neither is refused; the zero Roles refuses every default.
+type Roles struct {
+	Order []string
+	As    map[string]string
+}
 
-// Refusal says which permissions' defaults r doesn't list, or nil.
+// Role is the host's role a default names: itself when Order holds it,
+// else what As maps it to, "" for none. ok is false for a name the host
+// doesn't take.
+func (r Roles) Role(name string) (role string, ok bool) {
+	if slices.Contains(r.Order, name) {
+		return name, true
+	}
+
+	role, ok = r.As[name]
+	if ok && role != "" && !slices.Contains(r.Order, role) {
+		return "", false
+	}
+
+	return role, ok
+}
+
+// Refusal says which permissions' defaults r doesn't take, or nil.
 func (r Roles) Refusal(perms []Permission) error {
 	var bad []string
 
 	for _, p := range perms {
-		if p.Default != "" && !slices.Contains(r, p.Default) {
-			bad = append(bad, fmt.Sprintf("%q: its default %q is none of the host's roles (%s)", p.Name, p.Default, strings.Join(r, ", ")))
+		if _, ok := r.Role(p.Default); p.Default != "" && !ok {
+			bad = append(bad, fmt.Sprintf("%q: its default %q is none of the host's roles (%s)", p.Name, p.Default, strings.Join(r.Order, ", ")))
 		}
 	}
 
@@ -55,12 +75,18 @@ func (r Roles) Refusal(perms []Permission) error {
 	return nil
 }
 
-// Holds says whether role holds p by default: p names a default, and
-// role is that role or one above it. A role r doesn't list holds nothing.
+// Holds says whether role, one of Order, holds p by default: p's default
+// names a role of the host's, and role is it or above it. A default
+// mapped to none is held by no role.
 func (r Roles) Holds(role string, p Permission) bool {
-	have, need := slices.Index(r, role), slices.Index(r, p.Default)
+	def, ok := r.Role(p.Default)
+	if !ok || def == "" {
+		return false
+	}
 
-	return p.Default != "" && have >= 0 && need >= 0 && have >= need
+	have, need := slices.Index(r.Order, role), slices.Index(r.Order, def)
+
+	return have >= 0 && have >= need
 }
 
 // MaxPermissionDescription bounds a permission's description.
