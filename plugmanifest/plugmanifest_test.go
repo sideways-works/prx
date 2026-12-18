@@ -71,8 +71,8 @@ func extra(t *testing.T, text string) map[string]yaml.Node {
 	return out
 }
 
-func TestPrxOwnsSevenKeys(t *testing.T) {
-	want := []string{"ack_timeout", "color", "logo", "native_build", "permissions", "schemas", "spec"}
+func TestPrxOwnsEightKeys(t *testing.T) {
+	want := []string{"ack_timeout", "color", "logo", "native_build", "permissions", "schemas", "spec", "ui"}
 	if got := plugmanifest.Keys(); !slices.Equal(got, want) {
 		t.Fatalf("keys %v", got)
 	}

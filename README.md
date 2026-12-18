@@ -130,7 +130,8 @@ func (c *Client) Get(ctx context.Context, key string) (string, error) {
 `hosttest` is the conformance kit. It ships a reference plugin
 (`hosttest.App`, run as `hosttest.Main`) whose pages use every element
 and every kind of event. A host installs that plugin the way it installs
-any other, with the files of `hosttest.Release()` in its release. It
+any other, with the files of `hosttest.Release()` in its release and
+`hosttest.ManifestUI()` in its manifest. It
 grants `conformance:read` to both of the kit's viewers and
 `conformance:write` to the writer alone. Then it implements
 `hosttest.Host` over its own API and calls `hosttest.Run`:
@@ -153,7 +154,14 @@ The checks are:
 - a page gets the props it takes and no other;
 - new props draw the page anew;
 - the module of the plugin's own elements comes from its release, and no
-  other file of it does.
+  other file of it does;
+- the plugin's UI bundle is served under its digest: each listed file with
+  its listed bytes, the frame policy, `nosniff`, immutable caching and
+  CORS, the frame document at its root, and no file the bundle doesn't
+  list;
+- the plugin's own UI runs framed, sandboxed with `allow-scripts` and
+  without `allow-same-origin`, on an origin other than the page's: no
+  admin trusts the reference plugin.
 
 `hosttest`'s own test runs the kit against the smallest host there is, so
 a failure in your host points at your host.

@@ -35,6 +35,14 @@ type Host interface {
 	// body and its Content-Type. It answers ok false when the host serves
 	// nothing there.
 	Module(tb testing.TB, path string) (body []byte, contentType string, ok bool)
+	// UI fetches what the host serves the plugin's own UI at path, a
+	// path inside the release ("" for the frame document at the bundle's
+	// root), as the frame's request does. It answers ok false when the
+	// host serves nothing there.
+	UI(tb testing.TB, path string) (r Served, ok bool)
+	// Frame says how the host mounts the reference plugin's own UI in a
+	// page, the plugin installed as any other, with no trust granted.
+	Frame(tb testing.TB) Frame
 }
 
 // Page is one open page, as a browser holds it.
@@ -74,6 +82,8 @@ func Run(t *testing.T, h Host) {
 	t.Run("a page gets the props it takes alone", props(h))
 	t.Run("new props draw the page anew", newProps(h))
 	t.Run("the module comes from the release alone", module(h))
+	t.Run("the UI's bundle is served by digest, its listed files alone", func(t *testing.T) { bundleServed(h)(t) })
+	t.Run("a plugin's own UI runs framed on an origin of its own", func(t *testing.T) { framed(h)(t) })
 }
 
 func open(t *testing.T, h Host, page string, as Viewer) Page {
@@ -330,7 +340,7 @@ func module(h Host) func(*testing.T) {
 			t.Errorf("the module served isn't the release's:\n%s", body)
 		}
 
-		if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "text/javascript" {
+		if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != typeJS {
 			t.Errorf("the module is served as %q, want text/javascript", ct)
 		}
 

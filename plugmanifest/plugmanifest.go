@@ -49,6 +49,7 @@ func Extensions() manifest.Extensions {
 		KeyAckTimeout:  {Check: func(n *yaml.Node) error { _, err := ackTimeoutOf(n); return err }},
 		KeyPermissions: {Check: func(n *yaml.Node) error { _, err := permissionsOf(n); return err }},
 		KeyNativeBuild: {Check: func(n *yaml.Node) error { _, err := nativeBuildOf(n); return err }},
+		KeyUI:          {Check: func(n *yaml.Node) error { _, err := uiOf(n); return err }, Files: uiFiles},
 	}
 }
 
@@ -92,6 +93,8 @@ type Values struct {
 	// NativeBuild is a build that compiles for the node it runs on: only
 	// a node of the platform it is for makes it.
 	NativeBuild bool
+	// UI is the plugin's own UI; UI.Bundle is nil without one.
+	UI UI
 }
 
 // Read reads prx's keys of extra, a manifest's Extra, and checks what
@@ -122,6 +125,7 @@ func Read(kind string, extra map[string]yaml.Node, roles Roles) (Values, error) 
 	read(KeyAckTimeout, func(n *yaml.Node) (err error) { v.AckTimeout, err = ackTimeoutOf(n); return })
 	read(KeyPermissions, func(n *yaml.Node) (err error) { v.Permissions, err = permissionsOf(n); return })
 	read(KeyNativeBuild, func(n *yaml.Node) (err error) { v.NativeBuild, err = nativeBuildOf(n); return })
+	read(KeyUI, func(n *yaml.Node) (err error) { v.UI, err = uiOf(n); return })
 
 	if err := roles.Refusal(v.Permissions); err != nil {
 		n := extra[KeyPermissions]
@@ -181,7 +185,12 @@ func fields(n *yaml.Node, what string, keys []string, each func(k string, v *yam
 		k, v := n.Content[i], n.Content[i+1]
 
 		if !slices.Contains(keys, k.Value) {
-			return fmt.Errorf("line %d: field %s not found: it takes %s and %s", k.Line, k.Value, strings.Join(keys[:len(keys)-1], ", "), keys[len(keys)-1]) //nolint:err113 // says what it takes
+			takes := keys[0]
+			if len(keys) > 1 {
+				takes = strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+			}
+
+			return fmt.Errorf("line %d: field %s not found: it takes %s", k.Line, k.Value, takes) //nolint:err113 // says what it takes
 		}
 
 		if err := each(k.Value, v); err != nil {

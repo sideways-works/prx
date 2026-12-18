@@ -80,7 +80,8 @@ const ModulePath = "web/prx-conformance.js"
 var release embed.FS
 
 // Release are the files the reference plugin's release holds beside its
-// program and manifest: its module, and a script describe doesn't name.
+// program and manifest: its module, its UI's bundle, and scripts neither
+// describe nor the manifest names.
 // The host installs them with the program, as any plugin's release.
 func Release() fs.FS {
 	sub, err := fs.Sub(release, "release")
@@ -113,6 +114,7 @@ func Options() []plugin.Option {
 		plugin.Locales(sub),
 		plugin.Describe(map[string]any{"name": Name, "kind": Kind, "version": Version}),
 		plugin.Module(ModulePath),
+		plugin.Bundle(BundleEntry, BundleLanguages...),
 	}
 }
 

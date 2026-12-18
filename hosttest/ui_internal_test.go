@@ -1,0 +1,138 @@
+package hosttest
+
+import (
+	"context"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"runtime"
+	"sync"
+	"testing"
+
+	"github.com/sideways-works/prx"
+)
+
+// recorder is a testing.TB that notes a failure, for checks that must fail.
+type recorder struct {
+	testing.TB
+
+	mu     sync.Mutex
+	failed bool
+}
+
+func (r *recorder) Helper()                  {}
+func (r *recorder) Errorf(string, ...any)    { r.fail() }
+func (r *recorder) Fatalf(string, ...any)    { r.fail(); runtime.Goexit() }
+func (r *recorder) Fatal(...any)             { r.fail(); runtime.Goexit() }
+func (r *recorder) fail()                    { r.mu.Lock(); r.failed = true; r.mu.Unlock() }
+func (r *recorder) Context() context.Context { return context.Background() }
+
+// fails says whether check fails.
+func fails(check func(testing.TB)) bool {
+	r := &recorder{}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		check(r)
+	}()
+
+	<-done
+
+	return r.failed
+}
+
+const (
+	pageOrigin = "https://forge.example"
+	uiOrigin   = "https://ui.forge-plugins.example"
+)
+
+// uiHost serves the bundle as a host should, and frames it; its fields
+// make it do otherwise.
+type uiHost struct {
+	Host
+
+	inPage, sameOrigin, everyFile, mutable, noCORS bool
+	policy                                         string
+}
+
+func (h uiHost) UI(_ testing.TB, p string) (Served, bool) {
+	policy := h.policy
+	if policy == "" {
+		policy = prx.FramePolicyFor(pageOrigin)
+	}
+
+	header := http.Header{
+		"Content-Security-Policy":     {policy},
+		"X-Content-Type-Options":      {"nosniff"},
+		"Cache-Control":               {"public, max-age=31536000, immutable"},
+		"Access-Control-Allow-Origin": {"*"},
+		"Content-Type":                {"text/javascript"},
+	}
+
+	if h.mutable {
+		header.Set("Cache-Control", "no-cache")
+	}
+
+	if h.noCORS {
+		header.Del("Access-Control-Allow-Origin")
+	}
+
+	at := uiOrigin + "/" + BundleDigest() + "/"
+
+	if p == "" {
+		header.Set("Content-Type", "text/html")
+
+		return Served{URL: at, Header: header, Body: prx.FrameDocument(BundleEntry)}, true
+	}
+
+	if _, ok := BundleFiles()[p]; !ok && (!h.everyFile || !fs.ValidPath(p)) {
+		return Served{}, false
+	}
+
+	body, err := fs.ReadFile(Release(), p)
+	if err != nil {
+		return Served{}, false
+	}
+
+	if len(p) > 5 && p[len(p)-5:] == ".json" {
+		header.Set("Content-Type", "application/json")
+	}
+
+	return Served{URL: at + p, Header: header, Body: body}, true
+}
+
+func (h uiHost) Frame(testing.TB) Frame {
+	switch {
+	case h.inPage:
+		return Frame{PageOrigin: pageOrigin, InPage: true}
+	case h.sameOrigin:
+		return Frame{PageOrigin: pageOrigin, Sandbox: "allow-scripts allow-same-origin", Src: pageOrigin + "/" + BundleDigest() + "/#prx-host=" + url.QueryEscape(pageOrigin)}
+	}
+
+	return Frame{PageOrigin: pageOrigin, Sandbox: "allow-scripts", Src: uiOrigin + "/" + BundleDigest() + "/#prx-host=" + url.QueryEscape(pageOrigin)}
+}
+
+func TestTheUIChecksPassAHostThatFramesItsBundle(t *testing.T) {
+	bundleServed(uiHost{})(t)
+	framed(uiHost{})(t)
+}
+
+// A host that mounts an untrusted plugin's UI in its page, frames it on
+// its own origin or lets it reach the page's, or serves the bundle loosely
+// fails the kit.
+func TestTheUIChecksFailAHostThatTrustsUnasked(t *testing.T) {
+	for name, c := range map[string]func(testing.TB){
+		"in the page":          framed(uiHost{inPage: true}),
+		"on the page's origin": framed(uiHost{sameOrigin: true}),
+		"every file":           bundleServed(uiHost{everyFile: true}),
+		"cached as mutable":    bundleServed(uiHost{mutable: true}),
+		"without CORS":         bundleServed(uiHost{noCORS: true}),
+		"another policy":       bundleServed(uiHost{policy: "script-src *"}),
+	} {
+		if !fails(c) {
+			t.Errorf("the kit passes a host that serves the UI %s", name)
+		}
+	}
+}
