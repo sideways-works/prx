@@ -72,6 +72,25 @@ const CellCount = "root.0"
 //go:embed locales/*.json
 var locales embed.FS
 
+// ModulePath is the reference plugin's module, defining its embedded
+// element, as describe names it: a file of [Release].
+const ModulePath = "web/prx-conformance.js"
+
+//go:embed release
+var release embed.FS
+
+// Release are the files the reference plugin's release holds beside its
+// program and manifest: its module, and a script describe doesn't name.
+// The host installs them with the program, as any plugin's release.
+func Release() fs.FS {
+	sub, err := fs.Sub(release, "release")
+	if err != nil {
+		panic(err)
+	}
+
+	return sub
+}
+
 // App is the reference plugin's root.
 func App(*prx.Ctx) prx.Node {
 	// prx:use-client
@@ -93,6 +112,7 @@ func Options() []plugin.Option {
 	return []plugin.Option{
 		plugin.Locales(sub),
 		plugin.Describe(map[string]any{"name": Name, "kind": Kind, "version": Version}),
+		plugin.Module(ModulePath),
 	}
 }
 

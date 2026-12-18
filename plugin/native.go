@@ -143,6 +143,8 @@ func (p *Plugin) Describe() ([]byte, error) {
 		return nil, err
 	}
 
+	described.Module = p.cfg.module
+
 	ui, err := withBase(described, d["ui"])
 	if err != nil {
 		return nil, err
@@ -173,8 +175,9 @@ func (p *Plugin) handle(call string, in []byte) ([]byte, error) {
 }
 
 // withBase is the described pages' part of describe, with what Describe's
-// own ui object adds to it, such as the module of the elements a page
-// embeds; the pages' own fields win.
+// own ui object adds to it; the pages' own fields win. A module is set
+// with Module alone, a path the host serves from the release: a ui
+// object that carries one, such as a script's source, is refused.
 func withBase(described prx.Described, base any) (any, error) {
 	raw, ok := base.(json.RawMessage)
 	if !ok {
@@ -184,6 +187,10 @@ func withBase(described prx.Described, base any) (any, error) {
 	var extra map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &extra); err != nil {
 		return nil, fmt.Errorf("plugin: the ui of describe isn't an object: %w", err)
+	}
+
+	if _, ok := extra["module"]; ok {
+		return nil, fmt.Errorf("plugin: %w: describe's ui.module is set with plugin.Module, a path inside the release", prx.ErrModule)
 	}
 
 	own, err := json.Marshal(described)

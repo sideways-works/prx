@@ -66,3 +66,37 @@ Migrating a host:
   following the convention in docs/hosting.md.
 - hosttest: add the `props` argument to `Open`, implement `Page.Props`,
   and accept the reference plugin's `record.tab` mount.
+
+### The embedded elements' module is a file of the release
+
+- `plugin.Module(path)` names the script that defines a plugin's own
+  elements (`prx.Embed`), and describe says it as `ui.module`: a path
+  inside the release, relative, with no `.` or `..` element, ending in
+  `.js` or `.mjs`.
+- Breaking: `ui.module` was a script's source, passed through
+  `plugin.Describe`'s `ui` object. A `ui` object that carries `module` is
+  now refused (`prx.ErrModule`).
+- `prx.CheckModulePath(path)` checks a path's form; `prx.CheckModule(release,
+  path)` also checks it is a regular file of the release reached through
+  no symbolic link.
+- hosttest: `Host.Module(tb, path)` fetches what the host serves the
+  sandboxed frame. The new check wants the release's bytes as
+  `text/javascript` at `ui.module`, and nothing at any other path. The
+  reference plugin's release files are `hosttest.Release()`.
+
+Migrating a plugin:
+
+- Move the module's source into a file the release ships (`files`,
+  `include` or `assets` in the manifest), bundled into one script, and
+  name it with `plugin.Module("web/elements.js")`.
+
+Migrating a host:
+
+- At install, check `ui.module` with `prx.CheckModule` against the
+  unpacked, checksum-verified release, and refuse the plugin when it
+  fails.
+- Serve that file alone from the pinned release, as `text/javascript`
+  with `nosniff`, into a sandboxed frame whose policy admits that script
+  and no inline script. Stop serving `ui.module` as inline source.
+- hosttest: install `hosttest.Release()` with the reference plugin and
+  implement `Host.Module`.

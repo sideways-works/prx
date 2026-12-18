@@ -2,6 +2,7 @@ package hosttest_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"slices"
 	"testing"
 
@@ -114,6 +115,40 @@ func (p *kitPage) Event(tb testing.TB, e prx.Input) hosttest.Outcome {
 	}
 
 	return hosttest.Outcome{Problem: a.Problem}
+}
+
+// Module serves the module describe names, from the release, checked as
+// a host checks it.
+func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
+	tb.Helper()
+
+	p, err := plugin.New(hosttest.App, hosttest.Options()...)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	raw, err := p.Describe()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	var d struct {
+		UI prx.Described `json:"ui"`
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		tb.Fatal(err)
+	}
+
+	if path != d.UI.Module || prx.CheckModule(hosttest.Release(), path) != nil {
+		return nil, "", false
+	}
+
+	body, err := fs.ReadFile(hosttest.Release(), path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return body, "text/javascript; charset=utf-8", true
 }
 
 // The kit passes against the smallest host, so a host that fails it

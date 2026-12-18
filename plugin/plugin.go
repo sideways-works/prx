@@ -25,6 +25,7 @@ package plugin
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 
 	"github.com/sideways-works/prx"
@@ -38,6 +39,7 @@ type config struct {
 	providers []any
 	locales   fs.FS
 	describe  any
+	module    string
 	calls     map[string]prx.CallHandler
 }
 
@@ -57,6 +59,23 @@ func Locales(fsys fs.FS) Option {
 func Describe(base any) Option {
 	return Option(func(c *config) error {
 		c.describe = base
+
+		return nil
+	})
+}
+
+// Module names the script that defines the plugin's own elements
+// ([prx.Embed]): a path inside the plugin's release, such as
+// web/graph.js, that its manifest ships (files, include or assets).
+// describe says it as ui.module; the host serves the file from the release
+// it pinned. A path outside the release, or no script, is refused.
+func Module(path string) Option {
+	return Option(func(c *config) error {
+		if err := prx.CheckModulePath(path); err != nil {
+			return fmt.Errorf("plugin: %w", err)
+		}
+
+		c.module = path
 
 		return nil
 	})
