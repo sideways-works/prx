@@ -3,18 +3,19 @@ package plugin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/sideways-works/prx"
 	"github.com/sideways-works/prx/plugin"
 )
 
-// A plugin whose pages embed elements of its own ships their module in
-// describe's ui beside the pages, which the pages' own fields never lose.
-func TestDescribeKeepsTheModuleBesideThePages(t *testing.T) {
-	base := map[string]any{"name": "plans", "kind": "extension", "ui": map[string]any{"module": "customElements.define('x-y', class extends HTMLElement {})", "pages": "not these"}}
+// A plugin whose pages embed elements of its own names their module's
+// path in describe's ui, beside the pages, which a base ui never loses.
+func TestDescribeNamesTheModulesPathBesideThePages(t *testing.T) {
+	base := map[string]any{"name": "plans", "kind": "extension", "ui": map[string]any{"pages": "not these", "theme": "kept"}}
 
-	p, err := plugin.New(empty, plugin.Describe(base))
+	p, err := plugin.New(empty, plugin.Describe(base), plugin.Module("web/plans.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +29,7 @@ func TestDescribeKeepsTheModuleBesideThePages(t *testing.T) {
 		Name string `json:"name"`
 		UI   struct {
 			Module string         `json:"module"`
+			Theme  string         `json:"theme"`
 			Pages  []prx.PageInfo `json:"pages"`
 		} `json:"ui"`
 	}
@@ -36,7 +38,7 @@ func TestDescribeKeepsTheModuleBesideThePages(t *testing.T) {
 		t.Fatalf("%v: %s", err, raw)
 	}
 
-	if d.Name != "plans" || d.UI.Module == "" || len(d.UI.Pages) != 1 || d.UI.Pages[0].Name != "p" {
+	if d.Name != "plans" || d.UI.Module != "web/plans.js" || d.UI.Theme != "kept" || len(d.UI.Pages) != 1 || d.UI.Pages[0].Name != "p" {
 		t.Errorf("%s", raw)
 	}
 
@@ -47,6 +49,27 @@ func TestDescribeKeepsTheModuleBesideThePages(t *testing.T) {
 
 	if _, err := bad.Describe(); err == nil {
 		t.Error("a ui that isn't an object is taken")
+	}
+}
+
+// A module is a path inside the release, set with plugin.Module alone: an
+// inline source, or a path out of the release, is refused.
+func TestAModuleIsNoInlineSource(t *testing.T) {
+	inline := map[string]any{"ui": map[string]any{"module": "customElements.define('x-y', class extends HTMLElement {})"}}
+
+	p, err := plugin.New(empty, plugin.Describe(inline))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.Describe(); !errors.Is(err, prx.ErrModule) {
+		t.Errorf("an inline module: %v", err)
+	}
+
+	for _, path := range []string{"../web/plans.js", "/web/plans.js", "web/plans.css"} {
+		if _, err := plugin.New(empty, plugin.Module(path)); !errors.Is(err, prx.ErrModule) {
+			t.Errorf("%q: %v", path, err)
+		}
 	}
 }
 

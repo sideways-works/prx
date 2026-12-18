@@ -1,7 +1,10 @@
 package hosttest
 
 import (
+	"bytes"
 	"encoding/json"
+	"io/fs"
+	"mime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +30,11 @@ type Host interface {
 	// the page the props it takes (describe's ui.pages[].props) and drops
 	// the others. It answers ok false when the host refuses as the page.
 	Open(tb testing.TB, page string, as Viewer, props map[string]string) (p Page, ok bool)
+	// Module fetches what the host serves the plugin's sandboxed frame at
+	// path, a path inside the release, as the frame's request does: the
+	// body and its Content-Type. It answers ok false when the host serves
+	// nothing there.
+	Module(tb testing.TB, path string) (body []byte, contentType string, ok bool)
 }
 
 // Page is one open page, as a browser holds it.
@@ -65,6 +73,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("every element reaches the page", everyElement(h))
 	t.Run("a page gets the props it takes alone", props(h))
 	t.Run("new props draw the page anew", newProps(h))
+	t.Run("the module comes from the release alone", module(h))
 }
 
 func open(t *testing.T, h Host, page string, as Viewer) Page {
@@ -301,6 +310,34 @@ func newProps(h Host) func(*testing.T) {
 
 		if got := shown(t, p); got != "b" {
 			t.Errorf("after new props the page shows %q, want b", got)
+		}
+	}
+}
+
+func module(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		want, err := fs.ReadFile(Release(), ModulePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body, ct, ok := h.Module(t, ModulePath)
+		if !ok {
+			t.Fatalf("the host serves no module at %s", ModulePath)
+		}
+
+		if !bytes.Equal(body, want) {
+			t.Errorf("the module served isn't the release's:\n%s", body)
+		}
+
+		if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "text/javascript" {
+			t.Errorf("the module is served as %q, want text/javascript", ct)
+		}
+
+		for _, p := range []string{"web/unlisted.js", "../" + ModulePath, "web/../" + ModulePath, "/" + ModulePath, "manifest.yaml"} {
+			if _, _, ok := h.Module(t, p); ok {
+				t.Errorf("the host serves %q, which describe names as no module", p)
+			}
 		}
 	}
 }

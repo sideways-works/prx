@@ -20,7 +20,8 @@ object to it (`prx.Described`):
 - `reads` and `functions`: what the browser may ask the plugin's process
   for, each with the access it needs;
 - `requires`: every access the server code needs beyond a page's own;
-- `module`, when the plugin ships custom elements for `prx.Embed`.
+- `module`, when the plugin ships custom elements for `prx.Embed`: the
+  path of their script inside the plugin's release.
 
 A plugin declares its own accesses in its manifest (`permissions`, read
 by `plugmanifest`). The host maps them onto its roles.
@@ -180,11 +181,31 @@ unset. `plugin.Secrets` reads them in server code alone.
 ## Embedded elements
 
 `prx.Embed(element, label, data)` draws one of the plugin's own custom
-elements, defined by the module in describe's `ui.module`. The host
-decides where it runs: in the page for a trusted plugin, or in a sandboxed
-frame that only shows `data`. It hands `data` to the element as its `data`
-attribute, and passes the element's `prx-change` events to the action the
-node names.
+elements. The script that defines them is a file of the plugin's release,
+which the plugin names with `plugin.Module("web/graph.js")` and describe
+says as `ui.module`. describe never carries a script's source, and the
+plugin's manifest ships the file (`files`, `include` or `assets`).
+
+The host:
+
+- checks the path with `prx.CheckModule(release, path)` against the
+  release it pinned and verified by checksum, as it unpacked it: a
+  relative path inside the release, with no `.` or `..` element, ending
+  in `.js` or `.mjs`, a regular file reached through no symbolic link. A
+  plugin whose module fails it is refused at install.
+- serves that one file, and no other file of the release, as
+  `text/javascript` with `X-Content-Type-Options: nosniff`, from the
+  pinned release's bytes, never from describe or the plugin's process.
+  The module is one bundled file: its imports are not served.
+- loads it into a sandboxed frame (`sandbox="allow-scripts"`, no
+  `allow-same-origin`) whose policy admits that script alone and no
+  inline script, such as `default-src 'none'; script-src <module URL>;
+  style-src 'unsafe-inline'`. The frame holds no token and reaches no
+  network.
+- hands `data` to the element as its `data` attribute, drawing it anew
+  with each `data`. A host that trusts a plugin may mount the element in
+  the page instead, and passes its `prx-change` events to the action the
+  node names.
 
 ## Conformance
 

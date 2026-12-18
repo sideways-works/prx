@@ -206,6 +206,10 @@ type Described struct {
 	// Requires are the accesses the extension's server functions require
 	// beyond a page's own.
 	Requires []string `json:"requires,omitempty"`
+	// Module is the path, inside the plugin's release, of the script that
+	// defines its own elements ([Embed]); the host serves it from the
+	// release it pinned, never from describe.
+	Module string `json:"module,omitempty"`
 }
 
 // Languages are the languages the host reads, each a locale file an

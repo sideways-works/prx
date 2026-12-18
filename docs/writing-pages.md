@@ -326,7 +326,7 @@ these lay a page out the way the host's own are:
 | para | `prx.Para(children...)` | words, links, tags and chips flowing as one line |
 | glyph | `prx.Glyph(name)`, `.Sized(rem)` | one of the host's glyphs, from `prx.Icons` |
 | meter | `prx.Meter(label, fill, of)` | a share of a whole as a bar filled to `fill` of `of`; `label` reads it out |
-| embed | `prx.Embed(element, label, data)`, `.OnPress(prx.OnChange(fn))` | one of your module's own [elements](hosting.md#embedded-elements), handed `data` as its `data` attribute: what a description can't draw, such as a graph to pan and zoom; trusted, it mounts in the page, keeps what it holds as `data` changes, and sends `fn` the detail of each `prx-change` event it dispatches (bubbling, composed); else it draws in its sandbox, drawn anew with each `data`, and its events reach no one, so it can only show what `data` holds |
+| embed | `prx.Embed(element, label, data)`, `.OnPress(prx.OnChange(fn))` | one of your module's own [elements](hosting.md#embedded-elements) (the script your release ships, named with `plugin.Module(path)`), handed `data` as its `data` attribute: what a description can't draw, such as a graph to pan and zoom; trusted, it mounts in the page, keeps what it holds as `data` changes, and sends `fn` the detail of each `prx-change` event it dispatches (bubbling, composed); else it draws in its sandbox, drawn anew with each `data`, and its events reach no one, so it can only show what `data` holds |
 
 `.Look(looks...)` styles an element's words with words from `prx.Looks`
 (`mono`, `muted`, `sm`, `strike`, `nowrap`, `tight`, `grow` and the rest),
