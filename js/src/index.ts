@@ -1,5 +1,6 @@
+export { opsRefusal, refusal, safeHref } from "./check.js";
 export { type Broken, type ClientOptions, PageClient, type PageState } from "./client.js";
-export { h, plain } from "./plain.js";
+export { h, href, plain } from "./plain.js";
 export {
   type Adapter,
   adapter,

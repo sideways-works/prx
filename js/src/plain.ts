@@ -1,6 +1,7 @@
 // Plain HTML for every element kind, unstyled: what a page draws as when
 // its adapter leaves a kind out. Each is the closest semantic element,
 // with the element's words, its children and its events.
+import { safeHref } from "./check.js";
 import type { Draw, DrawContext } from "./render.js";
 import type { Kind, Node } from "./wire.js";
 
@@ -16,6 +17,9 @@ export function h(tag: string, attrs: Attrs = {}, ...kids: (Node | HTMLElement |
   for (const k of kids) if (typeof k === "string" || k instanceof HTMLElement) el.append(k);
   return el;
 }
+
+// href is an address a link may have, or none.
+export const href = (h: string | undefined) => (h && safeHref(h) ? h : undefined);
 
 // box is a container of a tag holding the element's words, if any, and
 // its children.
@@ -41,7 +45,7 @@ const act = (n: Node, ctx: DrawContext, value?: string) => {
 };
 
 const link: Draw = (n, ctx) => {
-  const a = h("a", { href: n.p?.href, "aria-current": n.p?.current ? "page" : undefined });
+  const a = h("a", { href: href(n.p?.href), "aria-current": n.p?.current ? "page" : undefined });
   a.append(ctx.text(n.p?.text), ...ctx.children(n));
   return a;
 };
@@ -174,10 +178,10 @@ const status: Draw = (n, ctx) =>
   h("span", { "data-prx": n.t, "data-status": n.p?.status, role: "status" }, ctx.text(n.p?.text));
 
 const image: Draw = (n, ctx) =>
-  h("img", { src: n.p?.href, alt: ctx.text(n.p?.text), "data-prx": n.t });
+  h("img", { src: href(n.p?.href), alt: ctx.text(n.p?.text), "data-prx": n.t });
 
 const download: Draw = (n, ctx) =>
-  h("a", { href: n.p?.href, download: true, "data-prx": n.t }, ctx.text(n.p?.text));
+  h("a", { href: href(n.p?.href), download: true, "data-prx": n.t }, ctx.text(n.p?.text));
 
 const meter: Draw = (n, ctx) => {
   const m = h("meter", { min: "0", max: String(n.p?.of ?? 1), value: String(n.p?.fill ?? 0) });

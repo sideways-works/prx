@@ -161,6 +161,38 @@ describe("the page socket", () => {
     c.close();
   });
 
+  it("leaves the browser when the worker draws what the host wouldn't keep", async () => {
+    routes["/b/"] = () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    routes["/x/pages/q?"] = () => ({ ...first, wasm: "/b/q.wasm", env: {} });
+    FakeWorker.onPost = (w, m) => {
+      if (m.module) w.answer({ ready: true });
+      else if (typeof m.call === "string") {
+        const call = JSON.parse(m.call);
+        w.answer({ id: m.id, out: JSON.stringify(call.op === "start" ? { tree } : {}) });
+      }
+    };
+    const c = new PageClient({
+      base: "/x/pages/q",
+      page: "q",
+      props: {},
+      lang: "en",
+      again: 0,
+      worker: { script: "/prx-worker.js" },
+    });
+    for (let i = 0; i < 10 && !c.state.local; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(c.state.local).toBe(true);
+    const bad = { k: "root/n", t: "link", p: { href: "javascript:alert(1)" } };
+    const pushed = JSON.stringify({ ops: [{ op: "replace", key: "root/n", node: bad }] });
+    // the worker pushes to the page by its own id, which the first call named
+    const id = JSON.parse(
+      String(FakeWorker.all[0]?.posted.find((m) => typeof m.call === "string")?.call),
+    ).page_id;
+    FakeWorker.all[0]?.answer({ push: id, out: pushed });
+    expect(c.state.local).toBe(false);
+    expect(JSON.stringify(c.state.tree)).not.toContain("javascript");
+    c.close();
+  });
+
   it("stops and says why when the browser can't run a page whose fallback is off", async () => {
     routes["/x/pages/p?"] = () => ({ ...first, wasm: "/none.wasm", env: {}, fallback: false });
     const c = new PageClient({

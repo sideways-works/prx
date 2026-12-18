@@ -67,6 +67,31 @@ function reads(n: Node): boolean {
   return r;
 }
 
+// controls answer at once, so a new address never marks them busy.
+const controls = new Set<string>([
+  "tabs",
+  "filters",
+  "form",
+  "field",
+  "select",
+  "checkbox",
+  "check",
+  "segments",
+  "radios",
+]);
+
+// holdsControls says whether a node is a control or holds one: a new
+// address marks busy only what holds none.
+const holding = new WeakMap<Node, boolean>();
+function holdsControls(n: Node): boolean {
+  let r = holding.get(n);
+  if (r === undefined) {
+    r = controls.has(n.t) || (n.c ?? []).some(holdsControls);
+    holding.set(n, r);
+  }
+  return r;
+}
+
 const under = (key: string, k: string) => key === k || key.startsWith(`${k}/`);
 
 // mount draws client's page into root, and keeps it drawn as it changes;
@@ -97,7 +122,7 @@ export function mount(root: HTMLElement, client: PageClient, opts: MountOptions)
         if (prev.pressed[k] === s.pressed[k] && prev.chosen[k]?.value === s.chosen[k]?.value)
           changedKeys.delete(k);
     }
-    if (!prev || prev.stale !== s.stale || words.from !== prev.messages) drawn = new WeakMap();
+    if (!prev || words.from !== prev.messages) drawn = new WeakMap();
     last = s;
 
     const ctx: DrawContext = {
@@ -112,15 +137,27 @@ export function mount(root: HTMLElement, client: PageClient, opts: MountOptions)
       choose: client.choose.bind(client),
     };
 
+    // busy marks content whose answer is on its way, and while a new
+    // address renders all but the controls, which keep their DOM, focus
+    // and caret
+    function busy(el: HTMLElement, n: Node) {
+      if (n.p?.busy || (s.stale && !holdsControls(n))) el.setAttribute("aria-busy", "true");
+      else el.removeAttribute("aria-busy");
+    }
+
     function draw(n: Node): HTMLElement {
       const had = drawn.get(n);
       const touched = [...changedKeys].some((k) => under(k, n.k));
-      if (had && !touched && !(cellsChanged && reads(n))) return had;
+      if (had && !touched && !(cellsChanged && reads(n))) {
+        busy(had, n);
+        for (const c of n.c ?? []) draw(c);
+        return had;
+      }
       const f = look?.components[n.t] ?? plain[n.t];
-      const el = f(n, ctx);
+      // a kind this client doesn't know draws as nothing
+      const el = f ? f(n, ctx) : document.createElement("span");
       el.dataset.prxKey = n.k;
-      if (n.p?.busy || (s.stale && !n.t.match(/^(tabs|filters|form|field|select)$/)))
-        el.setAttribute("aria-busy", "true");
+      busy(el, n);
       drawn.set(n, el);
       return el;
     }

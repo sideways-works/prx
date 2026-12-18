@@ -7,6 +7,7 @@
 // the host as data, and writing actions still go to the server. When the
 // browser can't run the page, the server takes it over; with the
 // plugin's fallback off, the page says why and stops.
+import { opsRefusal, refusal } from "./check.js";
 import { apply, firstDifference } from "./tree.js";
 import type { Cells, Input, Node, Rendered, Reply, Value, WorkerOut } from "./wire.js";
 import {
@@ -289,6 +290,13 @@ export class PageClient {
   private fromWorker(o: WorkerOut, event?: number) {
     if (o.error) {
       this.fail(new BrowserFailure("died", o.error), true);
+      return;
+    }
+    // the worker's patch is the plugin's: one the host wouldn't keep
+    // leaves the browser, as any failure of it does
+    const bad = opsRefusal(o.ops ?? []) ?? (o.tree ? refusal(o.tree) : undefined);
+    if (bad) {
+      this.fail(new BrowserFailure("died", `the worker's patch: ${bad}`), true);
       return;
     }
     const s = this.state;

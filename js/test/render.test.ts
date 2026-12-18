@@ -121,3 +121,40 @@ describe("the renderer", () => {
     expect(root.querySelector("form")?.getAttribute("aria-busy")).toBeNull();
   });
 });
+
+describe("what a plugin draws", () => {
+  it("gets no link to a script, and an unknown kind draws as nothing", () => {
+    const bad: Node = {
+      k: "root",
+      t: "stack",
+      c: [
+        { k: "root/a", t: "link", p: { text: { v: "a" }, href: "javascript:alert(1)" } },
+        { k: "root/b", t: "link", p: { text: { v: "b" }, href: "/builds" } },
+        { k: "root/c", t: "nothing" as Node["t"] },
+      ],
+    };
+    const root = document.createElement("div");
+    mount(root, page({ tree: bad }) as unknown as PageClient, {
+      adapter: { components: {} },
+      lang: "en",
+    });
+    const links = root.querySelectorAll("a");
+    expect(links[0]?.hasAttribute("href")).toBe(false);
+    expect(links[1]?.getAttribute("href")).toBe("/builds");
+    expect(root.querySelector('[data-prx-key="root/c"]')?.localName).toBe("span");
+  });
+});
+
+describe("a new address", () => {
+  it("marks content busy and back again, keeping every element", () => {
+    const c = page({ tree, cells: { n: 1 } });
+    const root = document.createElement("div");
+    mount(root, c as unknown as PageClient, { adapter: look, lang: "en" });
+    const n = root.querySelector('[data-prx-key="root/n"]');
+    c.move({ stale: true });
+    expect(root.querySelector('[data-prx-key="root/n"]')).toBe(n);
+    expect(n?.getAttribute("aria-busy")).toBe("true");
+    c.move({ stale: false });
+    expect(n?.hasAttribute("aria-busy")).toBe(false);
+  });
+});
