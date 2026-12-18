@@ -221,10 +221,11 @@ The host:
   pinned release's bytes, never from describe or the plugin's process.
   The module is one bundled file: its imports are not served.
 - loads it into a sandboxed frame (`sandbox="allow-scripts"`, no
-  `allow-same-origin`) whose policy admits that script alone and no
-  inline script, on an origin other than the page's, such as `default-src 'none'; script-src <module URL>;
-  style-src 'unsafe-inline'`. The frame holds no token and reaches no
-  network. Such a frame's origin is opaque, so a `<script type="module">`
+  `allow-same-origin`) on an origin other than the page's, with no
+  inline script or style, under `prx.FramePolicyFor(<that origin>,
+  <the host's origins>)`: the element styles itself with constructed
+  style sheets or the CSSOM. The frame holds no token and reaches no
+  network but that origin. Such a frame's origin is opaque, so a `<script type="module">`
   fetches the module in CORS mode: the host answers it with
   `Access-Control-Allow-Origin: *` (the file is no secret: the frame may
   load it), or loads it as a classic `<script src>`, which needs none. A
