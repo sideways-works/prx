@@ -146,6 +146,7 @@ func (p *Plugin) Describe() ([]byte, error) {
 	described.Module = p.cfg.module
 	described.Bundle = p.cfg.bundle
 	described.Elements = p.cfg.elements
+	described.Mounts = append(described.Mounts, p.cfg.mounts...)
 
 	ui, err := withBase(described, d["ui"])
 	if err != nil {

@@ -1,4 +1,4 @@
-// The reference plugin's own UI: its entry defines its element, loads a
+// The reference plugin's own UI: its entry defines its elements, loads a
 // chunk and starts a worker as a bundle's entry does.
 const chunk = import("./chunk.js");
 
@@ -33,5 +33,20 @@ class Card extends HTMLElement {
 }
 
 if (!customElements.get("prx-conformance-card")) customElements.define("prx-conformance-card", Card);
+
+// The panel, which the host mounts at its records' panel point, shows the
+// item it was handed.
+class Panel extends HTMLElement {
+  #item = "";
+  set item(v) {
+    this.#item = String(v);
+    this.textContent = this.#item;
+  }
+  get item() {
+    return this.#item;
+  }
+}
+
+if (!customElements.get("prx-conformance-panel")) customElements.define("prx-conformance-panel", Panel);
 
 export { chunk };

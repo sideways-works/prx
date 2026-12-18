@@ -43,6 +43,7 @@ type config struct {
 	module    string
 	bundle    *prx.BundleInfo
 	elements  []prx.ElementInfo
+	mounts    []prx.MountInfo
 	calls     map[string]prx.CallHandler
 }
 
@@ -104,9 +105,10 @@ func Bundle(entry string, languages ...string) Option {
 
 // Elements declares the plugin's own elements, which its bundle's entry
 // defines and its pages draw with [prx.Element]: each tag, in the
-// plugin's namespace, with the props it takes and the events it sends.
-// describe lists them as ui.elements; a host draws no other, and sets no
-// other prop.
+// plugin's namespace, with the props it takes, the events it sends, and
+// the host's points it mounts at with the access it needs there.
+// describe lists them as ui.elements and their mounts in ui.mounts; a
+// host draws no other, and sets no other prop.
 func Elements(defs ...prx.ElementDef) Option {
 	return Option(func(c *config) error {
 		for _, d := range defs {
@@ -115,7 +117,15 @@ func Elements(defs ...prx.ElementDef) Option {
 				return fmt.Errorf("plugin: %w", err)
 			}
 
+			mounts := d.MountInfos()
+			for _, m := range mounts {
+				if err := info.CheckMount(m); err != nil {
+					return fmt.Errorf("plugin: %w", err)
+				}
+			}
+
 			c.elements = append(c.elements, info)
+			c.mounts = append(c.mounts, mounts...)
 		}
 
 		return nil

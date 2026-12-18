@@ -61,12 +61,18 @@ func (n Node) OnElement(on Handler) Node { return n.set(slotChange, on) }
 const ElementEventName = "event"
 
 // ElementDef declares one of the plugin's own elements: its tag, the
-// props it takes as properties, and the events it sends. describe lists
-// it in ui.elements.
+// props it takes as properties, the events it sends, and the host's
+// extension points it mounts at, with the access a viewer needs there.
+// describe lists it in ui.elements and its mounts in ui.mounts.
 type ElementDef struct {
 	Tag    string
 	Props  []string
 	Events []string
+	// Access is the access a viewer needs for the host to mount the
+	// element at its points ([ElementDef.Needs]). In a page's tree the
+	// page's own access holds.
+	Access string
+	Mounts []MountInfo
 }
 
 // DefineElement declares the element tag, which takes props.
@@ -81,16 +87,52 @@ func (d ElementDef) Sends(events ...string) ElementDef {
 	return d
 }
 
+// Needs sets the access a viewer needs for the host to mount the element
+// at its points. An element that mounts needs one.
+func (d ElementDef) Needs(access string) ElementDef {
+	d.Access = access
+
+	return d
+}
+
+// Mount places the element at one of the host's extension points, as
+// [PageDef.Mount] places a page: slot names a fixed slot, title the words
+// its tab or heading shows, titles the same by language where they
+// differ. The host passes the element, as props, the ones it declares
+// that the point knows, and no other.
+func (d ElementDef) Mount(point, slot, title string, titles map[string]string) ElementDef {
+	d.Mounts = append(slices.Clone(d.Mounts), MountInfo{Point: point, Element: d.Tag, Slot: slot, Title: title, Titles: titles})
+
+	return d
+}
+
 // ElementInfo is what describe says of one of the plugin's own elements.
 type ElementInfo struct {
 	Tag    string   `json:"tag"`
 	Props  []string `json:"props,omitempty"`
 	Events []string `json:"events,omitempty"`
+	// Access is the access a viewer needs for the host to mount the
+	// element at its points.
+	Access string `json:"access,omitempty"`
 }
 
 // Info is the element as describe says it.
 func (d ElementDef) Info() ElementInfo {
-	return ElementInfo{Tag: d.Tag, Props: slices.Sorted(slices.Values(d.Props)), Events: slices.Sorted(slices.Values(d.Events))}
+	return ElementInfo{Tag: d.Tag, Props: slices.Sorted(slices.Values(d.Props)), Events: slices.Sorted(slices.Values(d.Events)), Access: d.Access}
+}
+
+// MountInfos are the element's mounts as describe lists them in
+// ui.mounts: each names the element and passes its props.
+func (d ElementDef) MountInfos() []MountInfo {
+	out := make([]MountInfo, 0, len(d.Mounts))
+
+	for _, m := range d.Mounts {
+		m.Element, m.Page, m.Asks = d.Tag, "", false
+		m.Props = slices.Sorted(slices.Values(d.Props))
+		out = append(out, m)
+	}
+
+	return out
 }
 
 // ErrElement is an element prx refuses.
@@ -107,8 +149,16 @@ var customTag = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)+$`)
 // specTags are names HTML keeps from custom elements.
 var specTags = []string{"annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"} //nolint:gochecknoglobals // a list to read
 
-// propName is a prop's name, set as a property: a word in lower camel case.
-var propName = regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,31}$`)
+// propName is a prop's name, set as a property: a word in lower camel
+// case, or in lower snake case as a mount point's props are named.
+var propName = regexp.MustCompile(`^[a-z][A-Za-z0-9_]{0,31}$`)
+
+// accessName is an access's name as a manifest declares it: topic:action.
+var accessName = regexp.MustCompile(`^[a-z-]+:[a-z-]+$`)
+
+// pointName is a mount point's or a slot's name: lower-case words joined
+// by dots, dashes or underscores, such as record.panel.
+var pointName = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`)
 
 // eventName is an event's: lower-case words joined by dashes.
 var eventName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
@@ -142,7 +192,7 @@ func (i ElementInfo) Check(plugin string) error {
 
 	for _, p := range i.Props {
 		if !propName.MatchString(p) || slices.Contains(forbiddenProps, p) || strings.HasPrefix(p, "on") {
-			return fmt.Errorf("%w: %s's prop %q: a word in lower camel case, not a property of the DOM's", ErrElement, i.Tag, p)
+			return fmt.Errorf("%w: %s's prop %q: a word in lower camel or snake case, not a property of the DOM's", ErrElement, i.Tag, p)
 		}
 	}
 
@@ -156,12 +206,45 @@ func (i ElementInfo) Check(plugin string) error {
 		return fmt.Errorf("%w: %s: up to 32 props, each once", ErrElement, i.Tag)
 	}
 
+	if i.Access != "" && !accessName.MatchString(i.Access) {
+		return fmt.Errorf("%w: %s's access %q: written topic:action, lower-case letters and dashes", ErrElement, i.Tag, i.Access)
+	}
+
+	return nil
+}
+
+// CheckMount says whether m may mount the element i: at a point of the
+// right form, with a title, passing the element's own props, the element
+// needing an access to mount.
+func (i ElementInfo) CheckMount(m MountInfo) error {
+	switch {
+	case m.Element != i.Tag || m.Page != "":
+		return fmt.Errorf("%w: a mount of %s names %q, page %q", ErrElement, i.Tag, m.Element, m.Page)
+	case i.Access == "":
+		return fmt.Errorf("%w: %s mounts at %q: it needs an access (ElementDef.Needs)", ErrElement, i.Tag, m.Point)
+	case !pointName.MatchString(m.Point) || len(m.Point) > 100:
+		return fmt.Errorf("%w: %s mounts at %q: a point's name, lower-case words joined by dots", ErrElement, i.Tag, m.Point)
+	case m.Slot != "" && (!pointName.MatchString(m.Slot) || len(m.Slot) > 100):
+		return fmt.Errorf("%w: %s mounts in slot %q: a slot's name, lower-case words joined by dots", ErrElement, i.Tag, m.Slot)
+	case strings.TrimSpace(m.Title) == "" || len(m.Title) > 200:
+		return fmt.Errorf("%w: %s mounts at %s without a title of up to 200 bytes", ErrElement, i.Tag, m.Point)
+	case !slices.Equal(m.Props, slices.Sorted(slices.Values(i.Props))):
+		return fmt.Errorf("%w: %s mounts at %s passing %v: the element's props are %v", ErrElement, i.Tag, m.Point, m.Props, i.Props)
+	}
+
+	for lang, t := range m.Titles {
+		if !language.MatchString(lang) || strings.TrimSpace(t) == "" || len(t) > 200 {
+			return fmt.Errorf("%w: %s mounts at %s: its title in %q", ErrElement, i.Tag, m.Point, lang)
+		}
+	}
+
 	return nil
 }
 
 // CheckElements says whether describe's elements may be plugin's: each
-// one's tag in plugin's namespace, once, with props and events of the
-// right form. A host refuses a plugin that fails it at install.
+// one's tag in plugin's namespace, once, with props, events and access of
+// the right form, and each mount of an element ([ElementInfo.CheckMount]) naming one
+// it declares. A host refuses a plugin that fails it at install.
 func (d Described) CheckElements(plugin string) error {
 	seen := map[string]bool{}
 
@@ -179,6 +262,21 @@ func (d Described) CheckElements(plugin string) error {
 
 	if len(d.Elements) > 0 && d.Bundle == nil {
 		return fmt.Errorf("%w: elements need a bundle that defines them", ErrElement)
+	}
+
+	for _, m := range d.Mounts {
+		if m.Element == "" {
+			continue
+		}
+
+		i := slices.IndexFunc(d.Elements, func(e ElementInfo) bool { return e.Tag == m.Element })
+		if i < 0 {
+			return fmt.Errorf("%w: a mount at %q names %q, which the plugin doesn't declare", ErrElement, m.Point, m.Element)
+		}
+
+		if err := d.Elements[i].CheckMount(m); err != nil {
+			return err
+		}
 	}
 
 	return nil

@@ -123,9 +123,9 @@ func (p *kitPage) Event(tb testing.TB, e prx.Input) hosttest.Outcome {
 	return hosttest.Outcome{Problem: a.Problem}
 }
 
-// Module serves the module describe names, from the release, checked as
-// a host checks it.
-func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
+// described is the reference plugin's describe answer's ui, as a host
+// reads it.
+func described(tb testing.TB) prx.Described {
 	tb.Helper()
 
 	p, err := plugin.New(hosttest.App, hosttest.Options()...)
@@ -145,7 +145,19 @@ func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
 		tb.Fatal(err)
 	}
 
-	if path != d.UI.Module || prx.CheckModule(hosttest.Release(), path) != nil {
+	if err := d.UI.CheckElements(hosttest.Name); err != nil {
+		tb.Fatal(err)
+	}
+
+	return d.UI
+}
+
+// Module serves the module describe names, from the release, checked as
+// a host checks it.
+func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
+	tb.Helper()
+
+	if path != described(tb).Module || prx.CheckModule(hosttest.Release(), path) != nil {
 		return nil, "", false
 	}
 
@@ -204,6 +216,23 @@ func (kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
 	header.Set("Content-Type", mime.TypeByExtension(path.Ext(p)))
 
 	return hosttest.Served{URL: at + p, Header: header, Body: body}, true
+}
+
+// Component mounts the element where describe's mount of it says, for a
+// viewer who holds its access, with the props the mount passes.
+func (kitHost) Component(tb testing.TB, tag string, as hosttest.Viewer, props map[string]string) (map[string]string, bool) {
+	tb.Helper()
+
+	d := described(tb)
+
+	e := slices.IndexFunc(d.Elements, func(e prx.ElementInfo) bool { return e.Tag == tag })
+	m := slices.IndexFunc(d.Mounts, func(m prx.MountInfo) bool { return m.Element == tag })
+
+	if e < 0 || m < 0 || !holds(as, d.Elements[e].Access) {
+		return nil, false
+	}
+
+	return d.Mounts[m].Pass(props), true
 }
 
 // Frame frames the plugin's UI: no admin trusts it.

@@ -6,7 +6,8 @@
 // program being [Main] (often the test binary itself), grants [Read] to
 // both of the kit's viewers and [Write] to [Writer] alone, and answers
 // [Host]: it opens the plugin's pages and sends their events as a
-// browser would, through the host's own API. The kit names no roles: the
+// browser would, and mounts its elements at its points, through the
+// host's own API. The kit names no roles: the
 // host grants the accesses as it grants any plugin's, in its own words.
 //
 //	func TestHostsPrxPlugins(t *testing.T) {
@@ -76,6 +77,15 @@ const ElementTag = "prx-conformance-card"
 // ElementProps are the props the element takes.
 var ElementProps = []string{"title", "count"} //nolint:gochecknoglobals // a list to read
 
+// PanelTag is the reference plugin's element that the host mounts itself,
+// at PointPanel: it takes PropItem and needs Write, so a [Writer] sees it
+// and a [Reader] doesn't.
+const PanelTag = "prx-conformance-panel"
+
+// PointPanel is the point the panel mounts at, a panel of the host's
+// records whose point knows PropItem.
+const PointPanel = "record.panel"
+
 //go:embed locales/*.json
 var locales embed.FS
 
@@ -122,7 +132,10 @@ func Options() []plugin.Option {
 		plugin.Describe(map[string]any{"name": Name, "kind": Kind, "version": Version}),
 		plugin.Module(ModulePath),
 		plugin.Bundle(BundleEntry, BundleLanguages...),
-		plugin.Elements(prx.DefineElement(ElementTag, ElementProps...).Sends("change")),
+		plugin.Elements(
+			prx.DefineElement(ElementTag, ElementProps...).Sends("change"),
+			prx.DefineElement(PanelTag, PropItem).Needs(Write).Mount(PointPanel, "", "Panel", map[string]string{"de": "Tafel"}),
+		),
 	}
 }
 

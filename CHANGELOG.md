@@ -164,6 +164,48 @@ Migrating a plugin:
 - Declare each element with `plugin.Elements`, define it in the bundle's
   entry, and call `mountElement(connect())` there when it runs in a frame.
 
+### The plugin's own element at a mount point
+
+- An element mounts at one of the host's points as a page does:
+  `prx.DefineElement(tag, props...).Needs(access).Mount(point, slot,
+  title, titles)`. describe lists the mount in `ui.mounts` with `element`
+  in place of `page`, and `props` the element's own; `ui.elements[]`
+  carries the `access` a viewer needs there. A page's mount reads as
+  before. The contract stays `prx.Protocol` 3.
+- `MountInfo.Element` names the element; `MountInfo.Page` is now
+  `omitempty`, set on every page's mount.
+- Checks: `plugin.Elements` and `Described.CheckElements` refuse an
+  element that mounts without an access, an access not written
+  `topic:action`, and a mount at a point that's no name, without a title,
+  naming an element the plugin doesn't declare, naming a page too, or
+  passing props other than the element's (`ElementInfo.CheckMount`).
+- `MountInfo.Pass(known)` is what a host passes at a mount, of the props
+  its point knows.
+- An element's prop may be written in lower snake case too, as a point's
+  props are (`repo_id`); the browser client takes such fields.
+- hosttest: the reference plugin declares `prx-conformance-panel`
+  (`hosttest.PanelTag`), which takes `item`, needs `conformance:write`
+  and mounts at `record.panel` (`hosttest.PointPanel`). Breaking: a new
+  `Host` method, `Component(tb, tag, as, props)`, answers the props the
+  host hands the element it mounts at its point for a viewer, or ok false
+  when it refuses the viewer. The new check: the writer gets `item` alone
+  (`other` dropped), and the reader, without `conformance:write`, is
+  refused.
+
+Migrating a host:
+
+- Read element mounts from `ui.mounts` (`element` set, no `page`) and
+  check them with `CheckElements`. A host that read `page` on every mount
+  skips or handles the ones with `element`.
+- At a point, mount the element only for a viewer who holds its access,
+  with `mount.Pass(known)` as its frame's `context.props` and its fields.
+- hosttest: implement `Host.Component`.
+
+Migrating a plugin:
+
+- Declare where an element mounts with `.Needs(access).Mount(...)`; the
+  props it declares are what the point passes it.
+
 ## v0.2.0
 
 ### Roles are the host's

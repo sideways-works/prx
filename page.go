@@ -173,19 +173,37 @@ func (p PageInfo) Needs(action string) string {
 	return p.Access
 }
 
-// MountInfo places a described page at one of the host's extension points.
+// MountInfo places a described page, or one of the plugin's own elements,
+// at one of the host's extension points.
 type MountInfo struct {
-	Point  string            `json:"point"`
-	Page   string            `json:"page"`
-	Title  string            `json:"title"`
-	Slot   string            `json:"slot,omitempty"`
-	Titles map[string]string `json:"titles,omitempty"`
+	Point string `json:"point"`
+	// Page names the page the mount shows; Element, in its place, the
+	// plugin's own element ([ElementDef.Mount]).
+	Page    string            `json:"page,omitempty"`
+	Element string            `json:"element,omitempty"`
+	Title   string            `json:"title"`
+	Slot    string            `json:"slot,omitempty"`
+	Titles  map[string]string `json:"titles,omitempty"`
 	// Asks says the host asks the page whether it has anything to show
 	// before it draws the mount.
 	Asks bool `json:"asks,omitempty"`
-	// Props are the props the mount passes the page, the page's own: the
-	// host fills each from its point and passes no other.
+	// Props are the props the mount passes the page or element, its own:
+	// the host fills each from its point and passes no other.
 	Props []string `json:"props,omitempty"`
+}
+
+// Pass is what the host passes at the mount, of the props its point
+// knows: the ones the mount takes, the others dropped.
+func (m MountInfo) Pass(known map[string]string) map[string]string {
+	out := map[string]string{}
+
+	for k, v := range known {
+		if slices.Contains(m.Props, k) {
+			out[k] = v
+		}
+	}
+
+	return out
 }
 
 // Protocol is the version of the contract between a plugin and its host

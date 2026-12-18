@@ -127,3 +127,64 @@ func TestATreeHoldsTheDeclaredElementsAlone(t *testing.T) {
 		}
 	}
 }
+
+// An element mounts at a host's point as a page does: describe lists its
+// mount beside the pages', naming the element and passing its props, and
+// a page's mount reads as it did.
+func TestAnElementMountsAtAPointWithItsAccess(t *testing.T) {
+	def := prx.DefineElement("acme-panel", "repo", "repo_id").Needs("acme:read").Mount("repo.panel", "", "Panel", map[string]string{"de": "Tafel"})
+	info, mounts := def.Info(), def.MountInfos()
+
+	page, err := json.Marshal(prx.MountInfo{Point: "nav", Page: "home", Title: "Home"})
+	if err != nil || string(page) != `{"point":"nav","page":"home","title":"Home"}` {
+		t.Errorf("a page's mount is %s, %v", page, err)
+	}
+
+	el, err := json.Marshal(mounts)
+	if err != nil || string(el) != `[{"point":"repo.panel","element":"acme-panel","title":"Panel","titles":{"de":"Tafel"},"props":["repo","repo_id"]}]` {
+		t.Errorf("the element's mounts are %s, %v", el, err)
+	}
+
+	if info.Access != "acme:read" {
+		t.Errorf("the element's access is %q", info.Access)
+	}
+
+	d := prx.Described{Bundle: &prx.BundleInfo{Entry: "web/main.js"}, Elements: []prx.ElementInfo{info}, Mounts: mounts}
+	if err := d.CheckElements("acme"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := mounts[0].Pass(map[string]string{"repo": "shop", "repo_id": "7", "pull": "3"}); len(got) != 2 || got["repo"] != "shop" || got["repo_id"] != "7" {
+		t.Errorf("the mount passes %v", got)
+	}
+
+	at := func(change func(*prx.MountInfo)) []prx.MountInfo {
+		m := mounts[0]
+		change(&m)
+
+		return []prx.MountInfo{m}
+	}
+
+	noAccess := info
+	noAccess.Access = ""
+
+	badAccess := info
+	badAccess.Access = "Read"
+
+	for name, bad := range map[string]prx.Described{
+		"no access":      {Bundle: d.Bundle, Elements: []prx.ElementInfo{noAccess}, Mounts: mounts},
+		"an access":      {Bundle: d.Bundle, Elements: []prx.ElementInfo{badAccess}, Mounts: mounts},
+		"undeclared":     {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Element = "acme-other" })},
+		"a page too":     {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Page = "home" })},
+		"another prop":   {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Props = []string{"repo", "secret"} })},
+		"a point":        {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Point = "Repo Panel" })},
+		"a slot":         {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Slot = "../x" })},
+		"no title":       {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Title = " " })},
+		"a title's lang": {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Titles = map[string]string{"German": "Tafel"} })},
+		"an empty title": {Bundle: d.Bundle, Elements: d.Elements, Mounts: at(func(m *prx.MountInfo) { m.Titles = map[string]string{"de": ""} })},
+	} {
+		if err := bad.CheckElements("acme"); !errors.Is(err, prx.ErrElement) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
