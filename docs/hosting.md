@@ -9,7 +9,8 @@ keeps the contract below, and the conformance kit (`hosttest`) checks it.
 `<program> describe` prints the plugin's describe answer. prx adds a `ui`
 object to it (`prx.Described`):
 
-- `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0;
+- `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0. A
+  `ui` without one is an older prx's, whose pages declare no props;
 - `pages`: each page's name, the access that opens it, the actions its
   elements send with the access each needs, and the props it takes;
 - `mounts`: where pages ask to appear (`nav`, a panel, a tab), the host
