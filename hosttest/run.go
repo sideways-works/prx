@@ -44,6 +44,14 @@ type Host interface {
 	// Frame says how the host mounts the reference plugin's own UI in a
 	// page, the plugin installed as any other, with no trust granted.
 	Frame(tb testing.TB) Frame
+	// Component mounts the plugin's own element tag at the point its
+	// mount names (describe's ui.mounts[].element), for as, at a point
+	// that knows props, and answers the props the host hands the element
+	// there: as its frame's context props and as its fields. The host
+	// passes the props the element declares and drops the others. It
+	// answers ok false when the host refuses as the element: as lacks the
+	// access the element needs (describe's ui.elements[].access).
+	Component(tb testing.TB, tag string, as Viewer, props map[string]string) (fields map[string]string, ok bool)
 }
 
 // Page is one open page, as a browser holds it.
@@ -85,6 +93,26 @@ func Run(t *testing.T, h Host) {
 	t.Run("the module comes from the release alone", module(h))
 	t.Run("the UI's bundle is served by digest, its listed files alone", func(t *testing.T) { bundleServed(h)(t) })
 	t.Run("a plugin's own UI runs framed on an origin of its own", func(t *testing.T) { framed(h)(t) })
+	t.Run("an element at a point gets the props it takes alone, with its access", func(t *testing.T) { component(h)(t) })
+}
+
+func component(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		fields, ok := h.Component(tb, PanelTag, Writer, map[string]string{PropItem: "a", PropOther: "x"})
+		if !ok {
+			tb.Fatalf("the host refused %s the element %s at %s", Writer, PanelTag, PointPanel)
+		}
+
+		if want := map[string]string{PropItem: "a"}; !maps.Equal(fields, want) {
+			tb.Errorf("the host hands %s %v at %s, want %v alone", PanelTag, fields, PointPanel, want)
+		}
+
+		if _, ok := h.Component(tb, PanelTag, Reader, map[string]string{PropItem: "a"}); ok {
+			tb.Errorf("the host mounts %s for %s, who lacks %s", PanelTag, Reader, Write)
+		}
+	}
 }
 
 func open(t *testing.T, h Host, page string, as Viewer) Page {

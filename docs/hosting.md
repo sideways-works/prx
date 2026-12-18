@@ -16,8 +16,10 @@ object to it (`prx.Described`):
   doesn't know. The host refuses both;
 - `pages`: each page's name, the access that opens it, the actions its
   elements send with the access each needs, and the props it takes;
-- `mounts`: where pages ask to appear (`nav`, a panel, a tab), the host
-  deciding which places it has, each with the props it passes the page;
+- `mounts`: where pages, and the plugin's own elements, ask to appear
+  (`nav`, a panel, a tab), the host deciding which places it has, each
+  with the props it passes the page or element. A page's mount names it
+  in `page`, an element's in `element`;
 - `reads` and `functions`: what the browser may ask the plugin's process
   for, each with the access it needs;
 - `requires`: every access the server code needs beyond a page's own;
@@ -26,6 +28,9 @@ object to it (`prx.Described`):
 - `bundle`, when the plugin ships its own UI: the bundle's `entry` and the
   `languages` it ships words in (`plugin.Bundle`). The manifest's
   `ui.bundle` lists the files.
+- `elements`, the plugin's own elements its bundle defines: each one's
+  `tag`, the `props` and `events` it takes and sends, and the `access` a
+  viewer needs for the host to mount it at a point.
 
 A plugin declares its own accesses in its manifest (`permissions`, read
 by `plugmanifest`). The host maps them onto its roles.
@@ -76,11 +81,12 @@ The convention: a prop's name is lower snake case and names a record in
 the host's own words, its readable name first and its id after with
 `_id`, such as `repo` and `repo_id`. A point passes the props of the
 records on its way down, so a nested point's props are its parent's plus
-its own: a repository's tab passes `repo` and `repo_id`, a pull request's
-section in it adds `pull`, and a build's job tab passes the build's props
-plus `job`. A point on no record, such as a home page's card or an admin
-section, passes none. Each host lists its points and their props in its
-own plugin docs and maps its slots onto them; prx keeps no list.
+its own. For example, in one host a build's panel and tab (`build.panel`,
+`build.tab`) pass `repo`, `pipeline` and `build`, and a job's tab adds
+`node`; a point on no record, such as `nav` or `nav.main`, passes the
+page's query plus `page` and `slot`. This is an example of the
+convention, not a list: each host lists its points and their props in
+its own plugin docs and maps its slots onto them; prx keeps no list.
 
 ## Host calls
 
@@ -348,6 +354,39 @@ elements the plugin declares (`ui.elements: [{tag, props, events}]`).
   bundle's origin. The frame document loads the entry, which calls
   `mountElement(connect())`, and new fields reach it as a new context
   (`framedElements` in `@sideways-works/prx/bridge`).
+
+## The plugin's own element at a mount point
+
+An element can also be mounted by the host itself, like a page, at one of
+its extension points: a file view's editor, a record's panel. The plugin
+declares where and with what access:
+
+```go
+plugin.Elements(
+	prx.DefineElement("acme-editor-file", "repo", "path", "readOnly").
+		Needs("editor:read").
+		Mount("file.editor", "", "Editor", map[string]string{"de": "Editor"}),
+)
+```
+
+describe lists the mount in `ui.mounts` with `element` in place of `page`
+(`{"point": "file.editor", "element": "acme-editor-file", "title":
+"Editor", "props": ["path", "readOnly", "repo"]}`), its `props` the
+element's own, and the element's `access` in `ui.elements`.
+
+- At install, `described.CheckElements(name)` also checks each element's
+  mount: an element it declares, with an access of the form
+  `topic:action`, a point's name, a title, and the element's props.
+- At a point, the host mounts the element only for a viewer who holds its
+  access, and hands it the props the element declares that the point
+  knows, dropping the others (`mount.Pass(known)`). Point props are
+  strings named as in "Page context (props)"; a prop the point doesn't
+  know, such as `readOnly` above, is the host's to set or leave out.
+- Untrusted (the default), the element runs framed as in a page: the
+  host calls `framedElements({src, handlers, context})` with the point in
+  `context.point` and the passed props in `context.props`, and mounts
+  `(tag, fields, send)` with the same props as its fields. New props at
+  the same point are set on the same instance.
 
 ## Conformance
 

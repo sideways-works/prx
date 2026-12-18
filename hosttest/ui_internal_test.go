@@ -136,3 +136,38 @@ func TestTheUIChecksFailAHostThatTrustsUnasked(t *testing.T) {
 		}
 	}
 }
+
+// panelHost mounts the panel as a host should; its fields make it do
+// otherwise.
+type panelHost struct {
+	Host
+
+	everyProp, anyViewer bool
+}
+
+func (h panelHost) Component(_ testing.TB, tag string, as Viewer, props map[string]string) (map[string]string, bool) {
+	if tag != PanelTag || (as != Writer && !h.anyViewer) {
+		return nil, false
+	}
+
+	if h.everyProp {
+		return props, true
+	}
+
+	return map[string]string{PropItem: props[PropItem]}, true
+}
+
+// A host that hands a mounted element props it doesn't take, or mounts it
+// for a viewer without its access, fails the kit.
+func TestTheComponentCheckFailsAHostThatPassesTooMuch(t *testing.T) {
+	component(panelHost{})(t)
+
+	for name, h := range map[string]panelHost{
+		"every prop": {everyProp: true},
+		"any viewer": {anyViewer: true},
+	} {
+		if !fails(component(h)) {
+			t.Errorf("the kit passes a host that mounts the element with %s", name)
+		}
+	}
+}

@@ -37,7 +37,7 @@ export function refusal(n: Node, depth = 0): string | undefined {
   if (n.t === "element" && n.c?.length) return "the plugin's own element holds no children";
   if (n.t !== "element" && n.p?.fields) return "fields are the plugin's own element's alone";
   for (const f of Object.keys(n.p?.fields ?? {}))
-    if (!/^[a-z][A-Za-z0-9]{0,31}$/.test(f)) return `field ${JSON.stringify(f)}`;
+    if (!/^[a-z][A-Za-z0-9_]{0,31}$/.test(f)) return `field ${JSON.stringify(f)}`;
   for (const c of n.c ?? []) {
     const why = refusal(c, depth + 1);
     if (why) return why;

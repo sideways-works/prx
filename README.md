@@ -162,6 +162,8 @@ The checks are:
 - the plugin's own UI runs framed, sandboxed with `allow-scripts` and
   without `allow-same-origin`, on an origin other than the page's: no
   admin trusts the reference plugin.
+- the plugin's own element mounted at its point gets the props it
+  declares and no other, and only a viewer with its access gets it.
 
 `hosttest`'s own test runs the kit against the smallest host there is, so
 a failure in your host points at your host.

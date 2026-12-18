@@ -173,6 +173,7 @@ describe("the plugin's own element", () => {
     expect(refusal(el({ name: "acme-editor" }, [{ k: "x/y", t: "text" }]))).toBeDefined();
     expect(refusal({ k: "x", t: "text", p: { fields: { a: { v: 1 } } } })).toBeDefined();
     expect(refusal(el({ name: "acme-editor", fields: { "inner-html": { v: 1 } } }))).toBeDefined();
+    expect(refusal(el({ name: "acme-editor", fields: { repo_id: { v: 1 } } }))).toBeUndefined();
     expect(
       opsRefusal([{ op: "replace", key: "x", node: el({ name: "piperun-x" }) }]),
     ).toBeDefined();
