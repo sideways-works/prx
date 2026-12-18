@@ -210,6 +210,11 @@ type Described struct {
 	// defines its own elements ([Embed]); the host serves it from the
 	// release it pinned, never from describe.
 	Module string `json:"module,omitempty"`
+	// Bundle is the plugin's own UI bundle: its entry and the languages it
+	// ships, as the manifest's ui.bundle lists its files. A plugin with one
+	// runs its own code in the browser, and a host frames it unless an
+	// admin trusts the plugin.
+	Bundle *BundleInfo `json:"bundle,omitempty"`
 }
 
 // Languages are the languages the host reads, each a locale file an

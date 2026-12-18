@@ -21,7 +21,10 @@ object to it (`prx.Described`):
   for, each with the access it needs;
 - `requires`: every access the server code needs beyond a page's own;
 - `module`, when the plugin ships custom elements for `prx.Embed`: the
-  path of their script inside the plugin's release.
+  path of their script inside the plugin's release;
+- `bundle`, when the plugin ships its own UI: the bundle's `entry` and the
+  `languages` it ships words in (`plugin.Bundle`). The manifest's
+  `ui.bundle` lists the files.
 
 A plugin declares its own accesses in its manifest (`permissions`, read
 by `plugmanifest`). The host maps them onto its roles.
@@ -212,7 +215,7 @@ The host:
   The module is one bundled file: its imports are not served.
 - loads it into a sandboxed frame (`sandbox="allow-scripts"`, no
   `allow-same-origin`) whose policy admits that script alone and no
-  inline script, such as `default-src 'none'; script-src <module URL>;
+  inline script, on an origin other than the page's, such as `default-src 'none'; script-src <module URL>;
   style-src 'unsafe-inline'`. The frame holds no token and reaches no
   network. Such a frame's origin is opaque, so a `<script type="module">`
   fetches the module in CORS mode: the host answers it with
@@ -220,8 +223,9 @@ The host:
   load it), or loads it as a classic `<script src>`, which needs none. A
   module script without the header fails without a word.
 - hands `data` to the element as its `data` attribute, drawing it anew
-  with each `data`. A host that trusts a plugin may mount the element in
-  the page instead, and passes its `prx-change` events to the action the
+  with each `data`. Only when `plugmanifest.Trust` places the plugin in the
+  page (see "Untrusted by default") does the host mount the element in
+  the page instead, and pass its `prx-change` events to the action the
   node names.
 
 ## A plugin's own UI: the bridge
@@ -242,6 +246,82 @@ side is `serve(handlers, context, {frame, origin})`:
   The frame takes answers from that origin alone, and the host answers its
   own frame's window alone, from origin `"null"` when the frame is
   sandboxed.
+
+## A plugin's own UI: the bundle
+
+A plugin ships its own UI, such as an editor with its chunks, a worker
+and WebAssembly, as a bundle its manifest lists:
+
+```yaml
+ui:
+  bundle:
+    entry: web/main.js
+    files:
+      - {path: web/main.js, sha256: 9f86d0…}
+      - {path: web/chunk-3a1f.js, sha256: …}
+      - {path: web/worker.js, sha256: …}
+      - {path: web/locales/en.json, sha256: …}
+```
+
+Each path is relative and inside the release, with no `.` or `..`
+element; the entry is a script among the files. The files go into the
+plugin's zip. A `locales/<lang>.json` beside the entry ships the UI's
+words in that language, and describe lists the languages
+(`ui.bundle.languages`).
+
+At install the host:
+
+- reads the bundle with `plugmanifest.Read` (`Values.UI.Bundle`) and
+  checks it against the release it unpacked and verified by checksum with
+  `plugmanifest.CheckBundle(release, bundle)`: each listed file a regular
+  file reached through no symbolic link, of its listed SHA-256. Pass the
+  release as an `fs.ReadLinkFS`, such as `os.DirFS`.
+- checks that describe names the same bundle with
+  `bundle.Agrees(describe's entry, describe's languages)`.
+- refuses the plugin when either fails.
+
+The host serves the bundle:
+
+- under a path of its digest (`bundle.Digest()`), such as
+  `https://<digest>.plugins.example.com/` or
+  `https://plugins.example.com/<digest>/`. A new release is a new path,
+  so every answer is `Cache-Control: public, max-age=31536000, immutable`;
+- on an origin of its own, never the host's: a host name of its own, as
+  above, or a sandbox host. The UI's origin holds no cookie and no
+  session, and sets none;
+- the listed files alone, from the verified release's bytes, each with the
+  type of its extension and `X-Content-Type-Options: nosniff`. Every other
+  path answers 404, the release's other files included;
+- the frame document, `prx.FrameDocument(entry)`, at the bundle's root;
+- every answer with the policy `prx.FramePolicyFor(<the host's
+  origins>)`: prx's `FramePolicy` and `frame-ancestors`. `FramePolicy`
+  allows scripts, workers and fetches from the UI's own origin alone,
+  WebAssembly compiled there, and workers from blobs, and nothing else;
+- every answer with `Access-Control-Allow-Origin: *`: a sandboxed frame's
+  origin is opaque, so its module scripts, chunks and fetches load in CORS
+  mode. The files are no secret.
+
+## Untrusted by default
+
+A plugin that runs its own code in the browser is untrusted: one whose
+manifest has `ui.bundle`, or whose describe names `ui.module` or
+elements. Its UI and its elements:
+
+- always mount in a frame sandboxed with `allow-scripts` alone (no
+  `allow-same-origin`, no top navigation, no popups that escape it), on
+  the bundle's origin, never in the host's page;
+- reach the host only through the bridge, which never hands them a token.
+
+Running them in the page takes two things, `plugmanifest.Trust`:
+
+- the operator allows trust install-wide (`Allowed`), and can turn it off;
+- an admin trusts this plugin with a per-plugin toggle (`Plugin`), after
+  a confirmation that says its code then runs as each viewer, with their
+  access.
+
+`trust.Place()` says where to mount it: `InFrame` unless both hold. The
+conformance kit fails a host that mounts the reference plugin's UI in the
+page or on the page's origin without trust.
 
 ## Conformance
 

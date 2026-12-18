@@ -46,6 +46,58 @@ Migrating a host:
   frame from the `height` emit.
 - Pipeline owner: set the pipeline again for the new `browser` task.
 
+### A plugin's own UI is a bundle, served by digest
+
+- New manifest key, `ui.bundle: {entry, files: [{path, sha256}]}`, read by
+  `plugmanifest` (`Values.UI.Bundle`). Each path is checked as a module's
+  (relative, inside the release, no `.` or `..`), listed once; the entry is
+  a script among them. The files go into the plugin's zip.
+- `plugmanifest.CheckBundle(release, bundle)`: each listed file a regular
+  file reached through no symbolic link, of its listed SHA-256.
+- `Bundle.Digest()` names the bundle, the path a host serves it under;
+  `Bundle.Languages()` are its `locales/<lang>.json` beside the entry;
+  `Bundle.Agrees(entry, languages)` checks describe against the manifest.
+- `plugin.Bundle(entry, languages...)`: describe says
+  `ui.bundle: {entry, languages}`. A `ui` object that carries `bundle` is
+  refused (`prx.ErrBundle`).
+- `prx.FramePolicy` is the policy for every answer of a plugin's UI:
+  `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;
+  connect-src 'self'`, under `default-src 'none'` with the bundle's own
+  styles, images and fonts. `prx.FramePolicyFor(origins...)` adds
+  `frame-ancestors`. The browser client exports the same as
+  `framePolicy` from `@sideways-works/prx/bridge`.
+- `prx.FrameDocument(entry)` is the document at the bundle's root that
+  loads its entry, with no inline script.
+- Untrusted by default: a plugin with a bundle, a module or elements runs
+  in a sandboxed frame on the bundle's origin, never in the page, unless
+  the operator allows trust and an admin trusts the plugin
+  (`plugmanifest.Trust{Allowed, Plugin}.Place()`).
+- hosttest: two new `Host` methods, `UI(tb, path)` (what the host serves
+  the plugin's UI at a path of its release, `""` for the frame document)
+  and `Frame(tb)` (how it mounts the reference plugin's UI). Two new
+  checks: the bundle is served under its digest, its listed files alone,
+  each of its digest, with the frame policy, `nosniff`, immutable caching
+  and CORS; and the UI runs framed, sandboxed without
+  `allow-same-origin`, on an origin other than the page's. The reference
+  plugin has a bundle (`hosttest.BundleEntry`, `hosttest.BundleFiles()`,
+  `hosttest.ManifestUI()`).
+
+Migrating a host:
+
+- Read `ui.bundle` and, at install, check it with
+  `plugmanifest.CheckBundle` against the verified release and
+  `Bundle.Agrees` against describe's `ui.bundle`. Refuse the plugin when
+  either fails.
+- Serve the bundle from an origin of its own, under its digest, the listed
+  files alone, with the headers in docs/hosting.md and the frame document
+  at its root.
+- Mount a plugin with a bundle, a module or elements in a frame sandboxed
+  with `allow-scripts` alone, on that origin, unless `Trust.Place()` says
+  `InPage`. Add the per-plugin trust toggle, with its confirmation, and the
+  install-wide setting that turns trust off.
+- hosttest: install the reference plugin with `hosttest.ManifestUI()` in
+  its manifest, and implement `Host.UI` and `Host.Frame`.
+
 ## v0.2.0
 
 ### Roles are the host's

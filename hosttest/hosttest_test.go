@@ -1,8 +1,14 @@
 package hosttest_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io/fs"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
 	"slices"
 	"testing"
 
@@ -154,3 +160,57 @@ func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
 // The kit passes against the smallest host, so a host that fails it
 // fails for what it does.
 func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, kitHost{}) }
+
+// The kit host's origins: its pages', and its plugins' own UI's.
+const (
+	pageOrigin = "https://forge.example"
+	uiOrigin   = "https://ui.forge-plugins.example"
+)
+
+// UI serves the bundle's listed files under its digest, each checked
+// against its listed digest as a host checks the release at install, and
+// the frame document at the bundle's root.
+func (kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
+	tb.Helper()
+
+	header := http.Header{
+		"Content-Security-Policy":     {prx.FramePolicyFor(pageOrigin)},
+		"X-Content-Type-Options":      {"nosniff"},
+		"Cache-Control":               {"public, max-age=31536000, immutable"},
+		"Access-Control-Allow-Origin": {"*"},
+	}
+	at := uiOrigin + "/" + hosttest.BundleDigest() + "/"
+
+	if p == "" {
+		header.Set("Content-Type", "text/html; charset=utf-8")
+
+		return hosttest.Served{URL: at, Header: header, Body: prx.FrameDocument(hosttest.BundleEntry)}, true
+	}
+
+	sum, ok := hosttest.BundleFiles()[p]
+	if !ok {
+		return hosttest.Served{}, false
+	}
+
+	body, err := fs.ReadFile(hosttest.Release(), p)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	if got := sha256.Sum256(body); hex.EncodeToString(got[:]) != sum {
+		return hosttest.Served{}, false
+	}
+
+	header.Set("Content-Type", mime.TypeByExtension(path.Ext(p)))
+
+	return hosttest.Served{URL: at + p, Header: header, Body: body}, true
+}
+
+// Frame frames the plugin's UI: no admin trusts it.
+func (kitHost) Frame(testing.TB) hosttest.Frame {
+	return hosttest.Frame{
+		PageOrigin: pageOrigin,
+		Sandbox:    "allow-scripts",
+		Src:        uiOrigin + "/" + hosttest.BundleDigest() + "/#prx-host=" + url.QueryEscape(pageOrigin),
+	}
+}

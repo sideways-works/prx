@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/sideways-works/prx"
 )
@@ -40,6 +41,7 @@ type config struct {
 	locales   fs.FS
 	describe  any
 	module    string
+	bundle    *prx.BundleInfo
 	calls     map[string]prx.CallHandler
 }
 
@@ -76,6 +78,24 @@ func Module(path string) Option {
 		}
 
 		c.module = path
+
+		return nil
+	})
+}
+
+// Bundle names the plugin's own UI bundle: entry, the script of the
+// bundle that defines its elements, and the languages it ships words in,
+// each a locales/<lang>.json beside the entry. describe says them as
+// ui.bundle; the manifest's ui.bundle lists the bundle's files with their
+// digests, and a host refuses a plugin whose two disagree.
+func Bundle(entry string, languages ...string) Option {
+	return Option(func(c *config) error {
+		b := prx.BundleInfo{Entry: entry, Languages: slices.Sorted(slices.Values(languages))}
+		if err := b.Check(); err != nil {
+			return fmt.Errorf("plugin: %w", err)
+		}
+
+		c.bundle = &b
 
 		return nil
 	})

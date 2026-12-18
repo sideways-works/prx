@@ -1,0 +1,236 @@
+package hosttest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
+	"maps"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sideways-works/prx"
+)
+
+// BundleEntry is the reference plugin's bundle's entry, a file of
+// [Release], as describe and the manifest name it.
+const BundleEntry = "ui/main.js"
+
+// BundleLanguages are the languages the bundle ships, sorted.
+var BundleLanguages = []string{"de", "en"} //nolint:gochecknoglobals // a list to read
+
+// bundlePaths are the bundle's files; ui/unlisted.js is a file of the
+// release the bundle doesn't list.
+var bundlePaths = []string{"ui/chunk.js", "ui/locales/de.json", "ui/locales/en.json", "ui/main.js", "ui/worker.js"} //nolint:gochecknoglobals // a list to read
+
+// BundleFiles are the reference plugin's bundle, each path with the
+// SHA-256 of its bytes in lower-case hex.
+func BundleFiles() map[string]string {
+	out := map[string]string{}
+
+	for _, p := range bundlePaths {
+		data, err := fs.ReadFile(Release(), p)
+		if err != nil {
+			panic(err)
+		}
+
+		sum := sha256.Sum256(data)
+		out[p] = hex.EncodeToString(sum[:])
+	}
+
+	return out
+}
+
+// BundleDigest is the bundle's digest as plugmanifest's Bundle.Digest
+// names it: the SHA-256 of its list as sha256sum writes it, sorted by path.
+func BundleDigest() string {
+	files := BundleFiles()
+	h := sha256.New()
+
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		h.Write([]byte(files[p] + "  " + p + "\n"))
+	}
+
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ManifestUI is the ui key of the reference plugin's manifest.yaml: the
+// host installs the plugin with it, as any plugin's manifest.
+func ManifestUI() string {
+	files := BundleFiles()
+
+	var b strings.Builder
+
+	b.WriteString("ui:\n  bundle:\n    entry: " + BundleEntry + "\n    files:\n")
+
+	for _, p := range bundlePaths {
+		b.WriteString("      - {path: " + p + ", sha256: " + files[p] + "}\n")
+	}
+
+	return b.String()
+}
+
+// Served is what the host answers a request for a file of a plugin's own
+// UI: the address it served it at, its header and its body.
+type Served struct {
+	URL    string
+	Header http.Header
+	Body   []byte
+}
+
+// Frame is how the host mounts a plugin's own UI in one of its pages: the
+// page's origin, whether the UI runs in the page itself, and else the
+// frame's sandbox attribute and address.
+type Frame struct {
+	PageOrigin string
+	InPage     bool
+	Sandbox    string
+	Src        string
+}
+
+// typeJS is a script's media type.
+const typeJS = "text/javascript"
+
+// contentTypes are the types the bundle's files are served as.
+var contentTypes = map[string]string{".js": typeJS, ".mjs": typeJS, ".json": "application/json"} //nolint:gochecknoglobals // a table to read
+
+func bundleServed(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		digest := BundleDigest()
+		origin := ""
+
+		for p, sum := range BundleFiles() {
+			r, ok := h.UI(tb, p)
+			if !ok {
+				tb.Errorf("the host serves no %s of the bundle", p)
+
+				continue
+			}
+
+			got := sha256.Sum256(r.Body)
+			if hex.EncodeToString(got[:]) != sum {
+				tb.Errorf("%s: the bytes served aren't the listed file's", p)
+			}
+
+			u, err := url.Parse(r.URL)
+			if err != nil || !slices.Contains(strings.Split(u.Path, "/"), digest) {
+				tb.Errorf("%s is served at %q: want a path of the bundle's digest %s", p, r.URL, digest)
+			} else if origin == "" {
+				origin = u.Scheme + "://" + u.Host
+			} else if o := u.Scheme + "://" + u.Host; o != origin {
+				tb.Errorf("%s is served from %s, the bundle's other files from %s", p, o, origin)
+			}
+
+			ext := p[strings.LastIndexByte(p, '.'):]
+			if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != contentTypes[ext] {
+				tb.Errorf("%s is served as %q, want %s", p, r.Header.Get("Content-Type"), contentTypes[ext])
+			}
+
+			servedAsUI(tb, p, r)
+		}
+
+		doc, ok := h.UI(tb, "")
+		if !ok {
+			tb.Fatalf("the host serves no frame document at the bundle's root")
+		}
+
+		if mt, _, err := mime.ParseMediaType(doc.Header.Get("Content-Type")); err != nil || mt != "text/html" {
+			tb.Errorf("the frame document is served as %q", doc.Header.Get("Content-Type"))
+		}
+
+		if !bytes.Equal(doc.Body, prx.FrameDocument(BundleEntry)) {
+			tb.Errorf("the frame document isn't prx.FrameDocument's:\n%s", doc.Body)
+		}
+
+		servedAsUI(tb, "the frame document", doc)
+
+		for _, p := range []string{"ui/unlisted.js", "manifest.yaml", ModulePath, "../" + BundleEntry, "ui/../" + BundleEntry, "/" + BundleEntry, "ui", "ui/"} {
+			if _, ok := h.UI(tb, p); ok {
+				tb.Errorf("the host serves %q, which the bundle doesn't list", p)
+			}
+		}
+	}
+}
+
+// servedAsUI checks what every answer of the UI's origin carries: the
+// frame policy, no sniffing, immutable caching, and CORS for the sandboxed
+// frame's module loads.
+func servedAsUI(tb testing.TB, what string, r Served) {
+	tb.Helper()
+
+	if csp := r.Header.Get("Content-Security-Policy"); csp != prx.FramePolicy && !strings.HasPrefix(csp, prx.FramePolicy+"; frame-ancestors ") {
+		tb.Errorf("%s's policy is %q, want prx.FramePolicy", what, csp)
+	}
+
+	if r.Header.Get("X-Content-Type-Options") != "nosniff" {
+		tb.Errorf("%s is served without nosniff", what)
+	}
+
+	if cc := r.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		tb.Errorf("%s's Cache-Control is %q, want immutable", what, cc)
+	}
+
+	if r.Header.Get("Access-Control-Allow-Origin") != "*" {
+		tb.Errorf("%s is served without Access-Control-Allow-Origin: *", what)
+	}
+
+	if r.Header.Get("Set-Cookie") != "" {
+		tb.Errorf("%s sets a cookie", what)
+	}
+}
+
+func framed(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		f := h.Frame(tb)
+
+		if f.InPage {
+			tb.Fatalf("the host mounts the plugin's own UI in its page: it runs framed unless an admin trusts the plugin")
+		}
+
+		tokens := strings.Fields(f.Sandbox)
+		if !slices.Contains(tokens, "allow-scripts") {
+			tb.Errorf("the frame's sandbox is %q: it needs allow-scripts", f.Sandbox)
+		}
+
+		for _, bad := range []string{"allow-same-origin", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-popups-to-escape-sandbox", "allow-forms", "allow-modals"} {
+			if slices.Contains(tokens, bad) {
+				tb.Errorf("the frame's sandbox holds %s", bad)
+			}
+		}
+
+		u, err := url.Parse(f.Src)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			tb.Fatalf("the frame's address is %q", f.Src)
+		}
+
+		if o := u.Scheme + "://" + u.Host; o == f.PageOrigin {
+			tb.Errorf("the frame's origin is the page's, %s: the UI runs on an origin of its own", o)
+		}
+
+		if !slices.Contains(strings.Split(u.Path, "/"), BundleDigest()) {
+			tb.Errorf("the frame's address %q isn't under the bundle's digest", f.Src)
+		}
+
+		if got := frag(u.Fragment, "prx-host"); got != f.PageOrigin {
+			tb.Errorf("the frame's address names the host %q, want the page's origin %s", got, f.PageOrigin)
+		}
+	}
+}
+
+// frag is a value of a fragment written as a query.
+func frag(fragment, key string) string {
+	q, err := url.ParseQuery(fragment)
+	if err != nil {
+		return ""
+	}
+
+	return q.Get(key)
+}
