@@ -42,6 +42,7 @@ type config struct {
 	describe  any
 	module    string
 	bundle    *prx.BundleInfo
+	elements  []prx.ElementInfo
 	calls     map[string]prx.CallHandler
 }
 
@@ -96,6 +97,26 @@ func Bundle(entry string, languages ...string) Option {
 		}
 
 		c.bundle = &b
+
+		return nil
+	})
+}
+
+// Elements declares the plugin's own elements, which its bundle's entry
+// defines and its pages draw with [prx.Element]: each tag, in the
+// plugin's namespace, with the props it takes and the events it sends.
+// describe lists them as ui.elements; a host draws no other, and sets no
+// other prop.
+func Elements(defs ...prx.ElementDef) Option {
+	return Option(func(c *config) error {
+		for _, d := range defs {
+			info := d.Info()
+			if err := info.Check(""); err != nil {
+				return fmt.Errorf("plugin: %w", err)
+			}
+
+			c.elements = append(c.elements, info)
+		}
 
 		return nil
 	})

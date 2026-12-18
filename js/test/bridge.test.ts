@@ -230,6 +230,19 @@ describe("a direct host", () => {
     await expect(host.toast("Saved", "loud" as never)).rejects.toMatchObject({ code: "refused" });
   });
 
+  it("passes the element's events and refuses an element of the host's look", async () => {
+    const events: unknown[] = [];
+    const { h } = handlers({ event: (name, value) => void events.push([name, value]) });
+    const d = direct(h, { ...context, element: { tag: "acme-editor", fields: { text: "a" } } });
+    expect((await d.host.context()).element).toEqual({ tag: "acme-editor", fields: { text: "a" } });
+    await d.host.event("change", { dirty: true });
+    await expect(d.host.event("Bad Name")).rejects.toMatchObject({ code: "refused" });
+    expect(events).toEqual([["change", { dirty: true }]]);
+    expect(() => direct(h, { ...context, element: { tag: "piperun-button", fields: {} } })).toThrow(
+      BridgeError,
+    );
+  });
+
   it("refuses everything once closed", async () => {
     const { h } = handlers();
     const d = direct(h, context);

@@ -161,6 +161,12 @@ func validate(n *Node, depth int, seen map[string]bool, count *int) error {
 		return fmt.Errorf("%w: element %q: space %q: one of %s", errTree, n.Key, n.Props.Space, strings.Join(Spaces, ", "))
 	case slices.ContainsFunc(n.Props.Look, func(l string) bool { return !slices.Contains(Looks, l) }):
 		return fmt.Errorf("%w: element %q: looks are %s", errTree, n.Key, strings.Join(Looks, ", "))
+	case (n.Type == TypeElement || n.Type == TypeEmbed) && CheckTag("", n.Props.Name) != nil:
+		return fmt.Errorf("%w: element %q: %w", errTree, n.Key, CheckTag("", n.Props.Name))
+	case n.Type == TypeElement && len(n.Children) > 0:
+		return fmt.Errorf("%w: element %q: the plugin's own element holds no children of prx's", errTree, n.Key)
+	case n.Type != TypeElement && len(n.Props.Fields) > 0:
+		return fmt.Errorf("%w: element %q: fields are the plugin's own element's alone", errTree, n.Key)
 	}
 
 	seen[n.Key] = true
@@ -235,6 +241,14 @@ func checkValues(p Props) error {
 
 	for i := range p.Series {
 		vs = append(vs, &p.Series[i].Label)
+	}
+
+	for name, v := range p.Fields {
+		if !propName.MatchString(name) {
+			return fmt.Errorf("%w: field %q", errValue, name)
+		}
+
+		vs = append(vs, &v)
 	}
 
 	for _, v := range vs {

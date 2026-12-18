@@ -205,6 +205,16 @@ const embed: Draw = (n, ctx) =>
     "aria-label": ctx.text(n.p?.text),
   });
 
+// element stands for the plugin's own element by its label, where the host
+// mounts none (MountOptions.elements).
+const element: Draw = (n, ctx) =>
+  h("figure", {
+    "data-prx": n.t,
+    "data-element": n.p?.name,
+    role: "img",
+    "aria-label": ctx.text(n.p?.text),
+  });
+
 const loading: Draw = (n, ctx) =>
   h("p", { "data-prx": n.t, role: "status", "aria-busy": "true" }, ctx.text(n.p?.text));
 
@@ -270,5 +280,6 @@ export const plain: Record<Kind, Draw> = {
   bars: box("figure", "figcaption"),
   bar: box("div"),
   embed,
+  element,
   meter,
 };

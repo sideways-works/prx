@@ -75,6 +75,7 @@ const (
 	TypeBar      Type = "bar"
 	TypeEmbed    Type = "embed"
 	TypeMeter    Type = "meter"
+	TypeElement  Type = "element"
 )
 
 // Types are every element the host draws.
@@ -86,7 +87,7 @@ var Types = []Type{
 	TypeFilters, TypeSegments, TypeData, TypeDataRow, TypeCard, TypeCheck, TypeTag, TypeCommand, TypeCopy,
 	TypeCrumbs, TypeHeader, TypeFacts, TypeFact, TypeMarkdown, TypeRadios, TypeCallout, TypePanel, TypeSplit,
 	TypePills, TypeGlyph, TypeTitle, TypeName, TypeChips, TypeSkeleton, TypeSpark, TypeBars, TypeBar,
-	TypeEmbed, TypeMeter,
+	TypeEmbed, TypeMeter, TypeElement,
 }
 
 // Node is one element of a tree. Its key is stable across renders: an
@@ -199,6 +200,9 @@ type Props struct {
 	// Fill of Of is how much of its whole a meter shows.
 	Fill float64 `json:"fill,omitempty"`
 	Of   float64 `json:"of,omitempty"`
+	// Fields are an element's props ([Element]), by name, each set as the
+	// element's property.
+	Fields map[string]Value `json:"fields,omitempty"`
 }
 
 // Part is a stretch of a bar: its kind, one its chart's legend names, and

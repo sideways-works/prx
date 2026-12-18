@@ -53,6 +53,9 @@ export interface Host {
   navigate(href: string, opts?: CallOptions): Promise<void>;
   toast(message: string, tone?: Tone): Promise<void>;
   confirm(message: string, opts?: CallOptions): Promise<boolean>;
+  // event sends an event of the plugin's own element, such as change, to
+  // the page, which sends it to the plugin
+  event(name: string, value?: unknown, opts?: CallOptions): Promise<void>;
   // emit tells the host without waiting: height, shows, dirty or title
   emit<K extends keyof Emits>(name: K, value: Emits[K]): void;
   close(): void;
@@ -211,6 +214,10 @@ class Client implements Host {
 
   confirm(message: string, opts?: CallOptions): Promise<boolean> {
     return this.request<boolean>({ op: "confirm", message }, { deadline: maxDeadline, ...opts });
+  }
+
+  event(name: string, value?: unknown, opts?: CallOptions): Promise<void> {
+    return this.request<void>({ op: "event", name, value }, opts);
   }
 
   emit<K extends keyof Emits>(name: K, value: Emits[K]): void {

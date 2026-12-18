@@ -55,6 +55,8 @@ export type Props = {
   parts?: Part[];
   fill?: number;
   of?: number;
+  // fields are the plugin's own element's props, set as its properties
+  fields?: Record<string, Value>;
 };
 
 // The elements a host draws, as prx.Types lists them.
@@ -121,6 +123,7 @@ export const kinds = [
   "bar",
   "embed",
   "meter",
+  "element",
 ] as const;
 
 export type Kind = (typeof kinds)[number];

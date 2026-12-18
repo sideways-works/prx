@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"mime"
 	"slices"
 	"strings"
@@ -250,6 +251,11 @@ func everyElement(h Host) func(*testing.T) {
 
 		walk = func(n prx.Node) {
 			seen[n.Type] = true
+
+			if n.Type == prx.TypeElement {
+				ownElement(t, n)
+			}
+
 			for _, c := range n.Children {
 				walk(c)
 			}
@@ -349,5 +355,24 @@ func module(h Host) func(*testing.T) {
 				t.Errorf("the host serves %q, which describe names as no module", p)
 			}
 		}
+	}
+}
+
+// ownElement checks the plugin's own element as the page holds it: its
+// tag, and its props, the ones it declares, the count a cell of the page.
+func ownElement(t *testing.T, n prx.Node) {
+	t.Helper()
+
+	if n.Props.Name != ElementTag || len(n.Children) > 0 {
+		t.Errorf("the plugin's own element is %q with %d children, want %s, a leaf", n.Props.Name, len(n.Children), ElementTag)
+	}
+
+	got := slices.Sorted(maps.Keys(n.Props.Fields))
+	if want := slices.Sorted(slices.Values(ElementProps)); !slices.Equal(got, want) {
+		t.Errorf("the element's props are %v, want %v", got, want)
+	}
+
+	if c := n.Props.Fields["count"]; c.Cell == "" {
+		t.Errorf("the element's count is %+v, want a cell of the page", c)
 	}
 }

@@ -1,4 +1,4 @@
-export { opsRefusal, refusal, safeHref } from "./check.js";
+export { opsRefusal, refusal, reservedPrefixes, safeHref, tagRefusal } from "./check.js";
 export { type Broken, type ClientOptions, PageClient, type PageState } from "./client.js";
 export { h, href, plain } from "./plain.js";
 export {

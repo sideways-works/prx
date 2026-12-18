@@ -107,6 +107,29 @@ document.body.append(frame);
 served.update({ theme: "dark" }); // reaches the UI at once
 ```
 
+A page's `element` node (`prx.Element`) is the plugin's own element. `mount`
+mounts each once per key through `elements` and sets only its changed
+props on that instance; prx never draws inside it. In an untrusted
+plugin's case, the host mounts it framed:
+
+```ts
+import { framedElements } from "@sideways-works/prx/bridge";
+
+mount(root, client, {
+  lang: "en",
+  elements: framedElements({ src: `${uiOrigin}/${digest}/`, handlers, context }),
+});
+```
+
+and the bundle's entry, in the frame, makes it:
+
+```ts
+import { connect, mountElement } from "@sideways-works/prx/bridge";
+
+customElements.define("acme-editor", AcmeEditor);
+if (window.parent !== window) await mountElement(connect());
+```
+
 The frame says hello to the origin its address names (`prx-host`); the
 host answers only its own frame's window, from the origin it expects, with
 a new port. Both sides check every request: a route relative to the

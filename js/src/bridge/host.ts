@@ -41,6 +41,8 @@ export type Handlers = {
   navigate(href: string): void | Promise<void>;
   toast?(message: string, tone: Tone): void;
   confirm?(message: string, signal: AbortSignal): Promise<boolean>;
+  // event hears an event of the plugin's own element, such as change
+  event?(name: string, value: unknown): void | Promise<void>;
   // emit hears what the UI tells without waiting: height, shows, dirty, title
   emit?<K extends keyof Emits>(name: K, value: Emits[K]): void;
   // refused hears what the bridge dropped and why, for the host's log
@@ -159,6 +161,10 @@ export class Session {
       case "confirm":
         if (!h.confirm) throw new BridgeError("refused", "the host asks no questions");
         return Boolean(await h.confirm(req.message, signal));
+      case "event":
+        if (!h.event) throw new BridgeError("refused", "the host takes no events");
+        await h.event(req.name, req.value);
+        return undefined;
     }
   }
 

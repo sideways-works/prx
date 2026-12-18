@@ -99,6 +99,71 @@ Migrating a host:
 - hosttest: install the reference plugin with `hosttest.ManifestUI()` in
   its manifest, and implement `Host.UI` and `Host.Frame`.
 
+### The plugin's own element in a page
+
+- New: `prx.Element(tag, label, fields)` draws one of the plugin's own
+  custom elements, defined by its bundle's entry. Each field is set as the
+  element's property: words, a plain value or a cell, so server state
+  feeds it. `Node.OnElement(prx.OnElement(func(prx.ElementEvent)))` gets
+  its events, each a name and a JSON value.
+- The element is an opaque leaf. prx never draws or diffs inside it, its
+  children or its shadow root. A patch changes its fields, set as
+  properties on the same instance (keyed), or replaces or removes the
+  whole node. State goes up only through its events into the page's
+  cells, and down only as fields.
+- The plugin declares its elements: `plugin.Elements(prx.DefineElement(tag,
+  props...).Sends(events...))`. describe lists them as `ui.elements: [{tag,
+  props, events}]`.
+- Checks:
+  - `prx.CheckTag(plugin, tag)`: a custom element's name in the plugin's
+    namespace (`<plugin>-…`), never `piperun-*` (`prx.ReservedPrefixes`).
+  - `ElementInfo.Check` refuses props that are DOM properties
+    (`innerHTML`, `on…`, `style`…).
+  - `Described.CheckElements(plugin)` at install: each declared tag in
+    the namespace, once, and a bundle that defines them.
+  - `Described.CheckTree(tree)`: every element in a tree is declared and
+    set with props it declares.
+  - `Validate` refuses an element or embed whose tag isn't a custom
+    element's or is one of the host's look, an element with children, and
+    fields on any other kind.
+- `prx.Protocol` is 3.
+- Browser client:
+  - `mount(root, client, {elements})` mounts each element once per key
+    through `elements` and sets only the changed fields on it. Layout
+    elements around it keep their DOM when a sibling changes, so it never
+    moves; a frame that moved would load again.
+  - `inPage` mounts in the page (trusted). Without `elements`, the element
+    stands as its label.
+  - `@sideways-works/prx/bridge` adds `framedElements({src, handlers,
+    context})`, which mounts each element in a sandboxed frame and passes
+    new fields as a new context. In the frame, `mountElement(host)` makes
+    the element once and sets the changed fields on it. Context has
+    `element: {tag, fields}`; `host.event(name, value)` carries its events
+    up.
+- hosttest: the reference plugin declares `prx-conformance-card`
+  (`hosttest.ElementTag`, props `hosttest.ElementProps`), which its
+  bundle's entry defines. Its `elements` page holds one, its count a cell.
+  The every-element check wants it a leaf with its declared props.
+
+Migrating a host:
+
+- Accept `ui.protocol` 3, and refuse a plugin whose describe fails
+  `CheckElements(name)`. Check each tree with `Validate` and
+  `described.CheckTree`.
+- Draw `element` nodes:
+  - an untrusted plugin's in a sandboxed frame on the bundle's origin,
+    with `framedElements` or sideways-ui's `piperun-plugin-frame`;
+  - a trusted one's with `inPage`.
+  - Send their events to the plugin as the node's action, with the
+    event's name in `values.event` and its JSON in `value`.
+- hosttest: draw the reference plugin's element; its `elements` page now
+  holds one.
+
+Migrating a plugin:
+
+- Declare each element with `plugin.Elements`, define it in the bundle's
+  entry, and call `mountElement(connect())` there when it runs in a frame.
+
 ## v0.2.0
 
 ### Roles are the host's

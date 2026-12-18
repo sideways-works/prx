@@ -9,10 +9,11 @@ keeps the contract below, and the conformance kit (`hosttest`) checks it.
 `<program> describe` prints the plugin's describe answer. prx adds a `ui`
 object to it (`prx.Described`):
 
-- `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0. A
-  `ui` without one is an older prx's, whose pages declare no props; one
-  above the host's `prx.Protocol` is a newer prx's, whose contract the
-  host doesn't know;
+- `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0, 3
+  from v0.3.0, where pages may hold the plugin's own elements. A `ui`
+  without one is an older prx's, whose pages declare no props; one above
+  the host's `prx.Protocol` is a newer prx's, whose contract the host
+  doesn't know. The host refuses both;
 - `pages`: each page's name, the access that opens it, the actions its
   elements send with the access each needs, and the props it takes;
 - `mounts`: where pages ask to appear (`nav`, a panel, a tab), the host
@@ -322,6 +323,31 @@ Running them in the page takes two things, `plugmanifest.Trust`:
 `trust.Place()` says where to mount it: `InFrame` unless both hold. The
 conformance kit fails a host that mounts the reference plugin's UI in the
 page or on the page's origin without trust.
+
+## The plugin's own element in a page
+
+`prx.Element(tag, label, fields)` is a node of a described page that holds
+one of the plugin's own custom elements: the page owns the layout and the
+data, the element its canvas (an editor, a graph). describe lists the
+elements the plugin declares (`ui.elements: [{tag, props, events}]`).
+
+- At install, `described.CheckElements(name)`: each tag in the plugin's
+  namespace (`<name>-…`), never `piperun-*`, with props that are no DOM
+  property. Before keeping a tree, `prx.Validate` and
+  `described.CheckTree(tree)`: every element is declared and set only with
+  props it declares.
+- The element is an opaque leaf. The host never draws, diffs or touches its
+  children or shadow root. A patch sets its changed fields as properties
+  on the same instance, found by its key, or replaces or removes the whole
+  node. Nothing around it may move it: a frame that moves loads again.
+  The browser client's `mount` keeps to this.
+- Its events (`prx-event` with `{name, value}`) go to the plugin as the
+  node's action, with `values.event` the name and `value` its JSON. State
+  goes up only that way, and comes down only as fields.
+- Untrusted (the default): the element runs in a sandboxed frame on the
+  bundle's origin. The frame document loads the entry, which calls
+  `mountElement(connect())`, and new fields reach it as a new context
+  (`framedElements` in `@sideways-works/prx/bridge`).
 
 ## Conformance
 
