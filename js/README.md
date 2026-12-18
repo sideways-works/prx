@@ -115,13 +115,13 @@ plugin's case, the host mounts it framed:
 ```ts
 import { framedElements } from "@sideways-works/prx/bridge";
 
-mount(root, client, {
-  lang: "en",
-  elements: framedElements({ src: `${uiOrigin}/${digest}/`, handlers, context }),
-});
+const elements = framedElements({ src: `${uiOrigin}/${digest}/`, handlers, context });
+mount(root, client, { lang: "en", elements });
+elements.update({ theme: "dark", tokens }); // every frame, at once, none loaded again
 ```
 
-and the bundle's entry, in the frame, makes it:
+and the bundle's entry, in the frame, makes it (`examples/editor` is a
+whole plugin built this way):
 
 ```ts
 import { connect, mountElement } from "@sideways-works/prx/bridge";
@@ -147,3 +147,7 @@ npm test
 npm run build
 npm run test:browser # Chromium, Firefox and WebKit, from npx playwright install
 ```
+
+`test:browser` also builds the editor example (`examples/editor`) and
+checks that its manifest lists the bundle it builds: its browser tests
+frame it as a page's element under prx's frame policy.

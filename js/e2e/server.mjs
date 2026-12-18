@@ -1,6 +1,10 @@
 // The browser tests' server: the host's page on one origin, the plugin's
 // UI on another, served as a host serves an untrusted bundle (the frame
-// policy, nosniff, and CORS for the opaque origin's module loads).
+// policy, nosniff, and CORS for the opaque origin's module loads). The
+// UI's origin also serves the editor example's bundle as a host does once
+// it installed the plugin: under its digest, the files its manifest lists
+// alone, each of its listed SHA-256, and the frame document at its root.
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -24,10 +28,69 @@ function file(path) {
   }
 }
 
-function serve(port, headers) {
+const editor = join(root, "../examples/editor");
+const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+// escape is Go's html.EscapeString, as prx.FrameDocument writes the entry.
+const escape = (s) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" })[c],
+  );
+
+// bundle reads the editor's manifest: its entry, its files and its digest,
+// as plugmanifest's Bundle.Digest names it.
+function bundle() {
+  let text;
+  try {
+    text = readFileSync(join(editor, "manifest.yaml"), "utf8");
+  } catch {
+    return undefined;
+  }
+  const entry = /^ {4}entry: (\S+)$/m.exec(text)?.[1];
+  const files = new Map(
+    [...text.matchAll(/^ {6}- \{path: ([^,]+), sha256: ([0-9a-f]{64})\}$/gm)].map((m) => [m[1], m[2]]),
+  );
+  const list = [...files]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([p, sum]) => `${sum}  ${p}\n`)
+    .join("");
+  return { entry, files, digest: sha256(list) };
+}
+
+// bundled answers a path under the editor bundle's digest, else nothing.
+function bundled(path) {
+  const b = bundle();
+  const m = /^\/([0-9a-f]{64})\/(.*)$/.exec(path);
+  if (!b || !m || m[1] !== b.digest) return undefined;
+  if (m[2] === "")
+    return {
+      type: "text/html",
+      body: Buffer.from(
+        `<!doctype html><html><head><meta charset="utf-8"><script type="module" src="${escape(b.entry ?? "")}"></script></head><body></body></html>\n`,
+      ),
+    };
+  const sum = b.files.get(m[2]);
+  if (!sum) return undefined;
+  let body;
+  try {
+    body = readFileSync(join(editor, m[2]));
+  } catch {
+    return undefined;
+  }
+  if (sha256(body) !== sum) return undefined;
+  return { type: types[extname(m[2])], body };
+}
+
+function serve(port, headers, own = () => undefined) {
   return http
     .createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
+      const served = own(path);
+      if (served) {
+        res.writeHead(200, { "content-type": served.type, "x-content-type-options": "nosniff", ...headers });
+        res.end(served.body);
+        return;
+      }
       const body = file(path);
       if (!body) {
         res.writeHead(404).end();
@@ -40,8 +103,12 @@ function serve(port, headers) {
 }
 
 serve(base, { "content-security-policy": `frame-src ${uiOrigin}` });
-serve(base + 1, {
-  "content-security-policy": framePolicyFor(hostOrigin),
-  "access-control-allow-origin": "*",
-  "cache-control": "public, max-age=31536000, immutable",
-});
+serve(
+  base + 1,
+  {
+    "content-security-policy": framePolicyFor(hostOrigin),
+    "access-control-allow-origin": "*",
+    "cache-control": "public, max-age=31536000, immutable",
+  },
+  bundled,
+);

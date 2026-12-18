@@ -1,0 +1,24 @@
+# The editor plugin's manifest. node build.mjs writes the ui key at the
+# end, the bundle's files each with its SHA-256; keep it last.
+name: prx-editor
+kind: extension
+description: Edit a repository's files in the browser, a template for repository-type plugins
+program: prx-editor
+platforms: [linux/amd64, linux/arm64]
+permissions:
+  - {name: editor:read, description: Open a file in the editor, default: viewer}
+  - {name: editor:write, description: Save a file from the editor, default: developer}
+ui:
+  bundle:
+    entry: ui/main.js
+    files:
+      - {path: ui/chunk-7DXOOUT2.js, sha256: 0f353d4eab5ea1a17dbe150300d80604c24b2e68977f8be7631306ed71c0c91a}
+      - {path: ui/chunk-B35F2SXY.js, sha256: 6d52b60e10ef9d79c7ed1e47129151b96680471301d52e2646b79f6c3ae8c505}
+      - {path: ui/chunk-NY7GU5F2.js, sha256: 76e1c90983d23525bc7c8160844060f403d5543664fac25200e5fbdcd6054ceb}
+      - {path: ui/chunk-QCFPJPZL.js, sha256: 626aeed5dd3981e1bd49a9d2159353ac471f0146cfea818375734234baba9d36}
+      - {path: ui/locales/de.json, sha256: ccd486516dc5a95ebb9bb54f7539f9ccf54bf9254cb25ca2c720336fc1269ad6}
+      - {path: ui/locales/en.json, sha256: 4d94a3b50689090e8b847a0f41d43cd993e9b49e2b2649c8b8dff23e08737833}
+      - {path: ui/locales/fr.json, sha256: 4a1a002a8651113cb41471edda765bdc5af1fba6f31e33fe86c03c42783d747c}
+      - {path: ui/locales/he.json, sha256: 0b144dfa5047a40a5d6729d43165733a6704dfc4d1f2bd63e3e0ab0f1c6be1d4}
+      - {path: ui/main.js, sha256: ef7fbe0beddfffde280e090cd86b319a961e5659ec421d2d70ab6284fc0267a7}
+      - {path: ui/worker.js, sha256: 1bf96d055cbe14f012f5c1e52c31c5bc9eced724cfe516e95b5e3c6489db2023}
