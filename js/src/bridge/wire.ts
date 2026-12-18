@@ -1,7 +1,7 @@
 // The bridge's wire: what a plugin's UI and its host say to each other
 // over a MessagePort, and the checks both sides make of it. The host
 // checks again whatever the UI sends, since the UI is the plugin's own code.
-import { safeHref } from "../check.js";
+import { safeHref, tagRefusal } from "../check.js";
 
 // Context is what the host tells a plugin's UI about where it runs: the
 // plugin, the mount point and its props, who views it (for words, never a
@@ -16,6 +16,9 @@ export type Context = {
   theme: "light" | "dark";
   // tokens are design tokens, by custom property name with its dashes
   tokens: Record<string, string>;
+  // element is the plugin's own element the frame holds, with its props:
+  // new props come as a new context, set on the same instance
+  element?: { tag: string; fields: Record<string, unknown> };
 };
 
 // What the UI tells its host without waiting for an answer.
@@ -39,7 +42,8 @@ export type Request =
   | { op: "subscribe"; topic: string }
   | { op: "navigate"; href: string }
   | { op: "toast"; message: string; tone: Tone }
-  | { op: "confirm"; message: string };
+  | { op: "confirm"; message: string }
+  | { op: "event"; name: string; value?: unknown };
 
 // Codes say why a request failed: its deadline passed, its caller
 // canceled it, the host refused it (a check, or the host's own refusal),
@@ -134,6 +138,12 @@ export function requestRefusal(r: unknown): string | undefined {
         : "a toast's words and tone";
     case "confirm":
       return words(r.message, 500) ? undefined : "a question's words";
+    case "event":
+      return typeof r.name === "string" &&
+        /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(r.name) &&
+        r.name.length <= 64
+        ? undefined
+        : "an event's name: lower-case words joined by dashes";
     default:
       return `no request ${JSON.stringify(r.op)}`;
   }
@@ -168,6 +178,12 @@ export function contextRefusal(c: unknown): string | undefined {
   if (!isStrings(c.props) || !isStrings(c.tokens)) return "a context's props and tokens";
   if (!isObject(c.caller) || typeof c.caller.name !== "string" || typeof c.caller.role !== "string")
     return "a context's caller";
+  if (c.element !== undefined) {
+    if (!isObject(c.element) || typeof c.element.tag !== "string" || !isObject(c.element.fields))
+      return "a context's element: its tag and fields";
+    const why = tagRefusal(c.element.tag);
+    if (why) return why;
+  }
   return undefined;
 }
 

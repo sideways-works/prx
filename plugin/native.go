@@ -145,6 +145,7 @@ func (p *Plugin) Describe() ([]byte, error) {
 
 	described.Module = p.cfg.module
 	described.Bundle = p.cfg.bundle
+	described.Elements = p.cfg.elements
 
 	ui, err := withBase(described, d["ui"])
 	if err != nil {
@@ -192,6 +193,10 @@ func withBase(described prx.Described, base any) (any, error) {
 
 	if _, ok := extra["module"]; ok {
 		return nil, fmt.Errorf("plugin: %w: describe's ui.module is set with plugin.Module, a path inside the release", prx.ErrModule)
+	}
+
+	if _, ok := extra["elements"]; ok {
+		return nil, fmt.Errorf("plugin: %w: describe's ui.elements are set with plugin.Elements", prx.ErrElement)
 	}
 
 	if _, ok := extra["bundle"]; ok {

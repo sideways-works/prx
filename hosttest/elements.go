@@ -55,5 +55,7 @@ func elements(c *prx.Ctx) prx.Node {
 		prx.Image(p("Image"), "/logo.png"),
 		prx.Download(p("Download"), "/file.txt"),
 		prx.Embed("prx-conformance-embed", p("Embed"), "{}"),
+		prx.Element(ElementTag, p("Card"), map[string]prx.Value{"title": p("Elements"), "count": tab.Ref()}).
+			OnElement(prx.OnElement(func(prx.ElementEvent) {})),
 	)
 }

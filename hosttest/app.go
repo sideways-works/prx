@@ -69,6 +69,13 @@ const (
 // CellCount is the counter page's cell of the count.
 const CellCount = "root.0"
 
+// ElementTag is the reference plugin's own element, which its bundle's
+// entry defines; it takes ElementProps.
+const ElementTag = "prx-conformance-card"
+
+// ElementProps are the props the element takes.
+var ElementProps = []string{"title", "count"} //nolint:gochecknoglobals // a list to read
+
 //go:embed locales/*.json
 var locales embed.FS
 
@@ -115,6 +122,7 @@ func Options() []plugin.Option {
 		plugin.Describe(map[string]any{"name": Name, "kind": Kind, "version": Version}),
 		plugin.Module(ModulePath),
 		plugin.Bundle(BundleEntry, BundleLanguages...),
+		plugin.Elements(prx.DefineElement(ElementTag, ElementProps...).Sends("change")),
 	}
 }
 

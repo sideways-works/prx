@@ -323,6 +323,31 @@ Running them in the page takes two things, `plugmanifest.Trust`:
 conformance kit fails a host that mounts the reference plugin's UI in the
 page or on the page's origin without trust.
 
+## The plugin's own element in a page
+
+`prx.Element(tag, label, fields)` is a node of a described page that holds
+one of the plugin's own custom elements: the page owns the layout and the
+data, the element its canvas (an editor, a graph). describe lists the
+elements the plugin declares (`ui.elements: [{tag, props, events}]`).
+
+- At install, `described.CheckElements(name)`: each tag in the plugin's
+  namespace (`<name>-…`), never `piperun-*`, with props that are no DOM
+  property. Before keeping a tree, `prx.Validate` and
+  `described.CheckTree(tree)`: every element is declared and set only with
+  props it declares.
+- The element is an opaque leaf. The host never draws, diffs or touches its
+  children or shadow root. A patch sets its changed fields as properties
+  on the same instance, found by its key, or replaces or removes the whole
+  node. Nothing around it may move it: a frame that moves loads again.
+  The browser client's `mount` keeps to this.
+- Its events (`prx-event` with `{name, value}`) go to the plugin as the
+  node's action, with `values.event` the name and `value` its JSON. State
+  goes up only that way, and comes down only as fields.
+- Untrusted (the default): the element runs in a sandboxed frame on the
+  bundle's origin. The frame document loads the entry, which calls
+  `mountElement(connect())`, and new fields reach it as a new context
+  (`framedElements` in `@sideways-works/prx/bridge`).
+
 ## Conformance
 
 Run `hosttest.Run` in the host's own tests against the host's real API,

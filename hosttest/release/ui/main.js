@@ -1,4 +1,37 @@
-// The reference plugin's own UI: its entry, which loads a chunk and starts
-// a worker as a bundle's entry does.
+// The reference plugin's own UI: its entry defines its element, loads a
+// chunk and starts a worker as a bundle's entry does.
 const chunk = import("./chunk.js");
+
+// The card shows its title and count, set as properties, and sends a
+// change when pressed.
+class Card extends HTMLElement {
+  #title = "";
+  #count = 0;
+  set title(v) {
+    this.#title = String(v);
+    this.#draw();
+  }
+  get title() {
+    return this.#title;
+  }
+  set count(v) {
+    this.#count = Number(v);
+    this.#draw();
+  }
+  get count() {
+    return this.#count;
+  }
+  connectedCallback() {
+    this.#draw();
+    this.addEventListener("click", () =>
+      this.dispatchEvent(new CustomEvent("prx-event", { bubbles: true, detail: { name: "change", value: this.#count + 1 } })),
+    );
+  }
+  #draw() {
+    this.textContent = `${this.#title}: ${this.#count}`;
+  }
+}
+
+if (!customElements.get("prx-conformance-card")) customElements.define("prx-conformance-card", Card);
+
 export { chunk };

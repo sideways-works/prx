@@ -189,9 +189,11 @@ type MountInfo struct {
 }
 
 // Protocol is the version of the contract between a plugin and its host
-// that this prx speaks: 2 from v0.2.0, where a page declares its props. A
-// describe without one is an older prx's, whose pages declare none.
-const Protocol = 2
+// that this prx speaks: 2 from v0.2.0, where a page declares its props; 3
+// from v0.3.0, where a page may hold the plugin's own elements
+// ([TypeElement]). A describe without one is an older prx's, whose pages
+// declare none.
+const Protocol = 3
 
 // Described is the ui part of a plugin's describe answer.
 type Described struct {
@@ -215,6 +217,9 @@ type Described struct {
 	// runs its own code in the browser, and a host frames it unless an
 	// admin trusts the plugin.
 	Bundle *BundleInfo `json:"bundle,omitempty"`
+	// Elements are the plugin's own elements its bundle defines, each
+	// with the props it takes ([Element]).
+	Elements []ElementInfo `json:"elements,omitempty"`
 }
 
 // Languages are the languages the host reads, each a locale file an
