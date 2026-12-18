@@ -7,8 +7,8 @@
 // the host as data, and writing actions still go to the server. When the
 // browser can't run the page, the server takes it over; with the
 // plugin's fallback off, the page says why and stops.
-import { apply, firstDifference } from "./tree";
-import type { Cells, Input, Node, Rendered, Reply, Value, WorkerOut } from "./wire";
+import { apply, firstDifference } from "./tree.js";
+import type { Cells, Input, Node, Rendered, Reply, Value, WorkerOut } from "./wire.js";
 import {
   BrowserFailure,
   failure,
@@ -17,7 +17,7 @@ import {
   type Stage,
   type WorkerIn,
   type WorkerOptions,
-} from "./worker";
+} from "./worker.js";
 
 // The host's routes, under a page's address (base):
 //   GET  base?<props>&lang=<lang>  renders the page from scratch: Rendered

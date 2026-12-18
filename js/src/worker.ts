@@ -3,7 +3,7 @@
 // token. The page fetches and compiles the module and posts it in; the
 // worker answers trees and patches. One worker serves every open page of a
 // build, and goes a while after the last one closes, or when it fails.
-import type { Input, Value, WorkerOut } from "./wire";
+import type { Input, Value, WorkerOut } from "./wire.js";
 
 // Where the browser runtime failed: downloading the module, compiling it,
 // a security policy refusing it, starting the worker, handing it the

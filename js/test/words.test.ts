@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messages, raw, text } from "../src/words";
+import { messages, raw, text } from "../src/words.js";
 
 describe("words", () => {
   const t = messages(

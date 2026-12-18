@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PageClient, PageState } from "../src/client";
-import { h } from "../src/plain";
-import { type Adapter, mount, setAdapter } from "../src/render";
-import { apply } from "../src/tree";
-import type { Node } from "../src/wire";
+import type { PageClient, PageState } from "../src/client.js";
+import { h } from "../src/plain.js";
+import { type Adapter, mount, setAdapter } from "../src/render.js";
+import { apply } from "../src/tree.js";
+import type { Node } from "../src/wire.js";
 
 const tree: Node = {
   k: "root",

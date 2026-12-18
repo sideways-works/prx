@@ -1,8 +1,8 @@
 // Plain HTML for every element kind, unstyled: what a page draws as when
 // its adapter leaves a kind out. Each is the closest semantic element,
 // with the element's words, its children and its events.
-import type { Draw, DrawContext } from "./render";
-import type { Kind, Node } from "./wire";
+import type { Draw, DrawContext } from "./render.js";
+import type { Kind, Node } from "./wire.js";
 
 type Attrs = Record<string, string | boolean | undefined>;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { apply, drawsNothing, find, firstDifference, local } from "../src/tree";
-import type { Node } from "../src/wire";
+import { apply, drawsNothing, find, firstDifference, local } from "../src/tree.js";
+import type { Node } from "../src/wire.js";
 
 const tree: Node = {
   k: "root",

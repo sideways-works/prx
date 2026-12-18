@@ -3,10 +3,10 @@
 // itself draws nothing of its own but plain, unstyled HTML for the kinds
 // an adapter leaves out. A patch redraws only the elements it changed: an
 // element whose node, cells and pending state are the same keeps its DOM.
-import type { PageClient, PageState } from "./client";
-import { plain } from "./plain";
-import type { Kind, Node, Value } from "./wire";
-import { messages, raw, type Translate, text } from "./words";
+import type { PageClient, PageState } from "./client.js";
+import { plain } from "./plain.js";
+import type { Kind, Node, Value } from "./wire.js";
+import { messages, raw, type Translate, text } from "./words.js";
 
 // DrawContext is what a component draws with.
 export type DrawContext = {

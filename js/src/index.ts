@@ -1,5 +1,5 @@
-export { type Broken, type ClientOptions, PageClient, type PageState } from "./client";
-export { h, plain } from "./plain";
+export { type Broken, type ClientOptions, PageClient, type PageState } from "./client.js";
+export { h, plain } from "./plain.js";
 export {
   type Adapter,
   adapter,
@@ -8,11 +8,11 @@ export {
   type MountOptions,
   mount,
   setAdapter,
-} from "./render";
-export { apply, drawsNothing, find, firstDifference, local } from "./tree";
-export type * from "./wire";
-export { kinds } from "./wire";
-export { messages, raw, show, type Translate, text } from "./words";
+} from "./render.js";
+export { apply, drawsNothing, find, firstDifference, local } from "./tree.js";
+export type * from "./wire.js";
+export { kinds } from "./wire.js";
+export { messages, raw, show, type Translate, text } from "./words.js";
 export {
   answerWithin,
   BrowserFailure,
@@ -25,4 +25,4 @@ export {
   type Stage,
   type WorkerIn,
   type WorkerOptions,
-} from "./worker";
+} from "./worker.js";

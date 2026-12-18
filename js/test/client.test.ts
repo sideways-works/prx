@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PageClient } from "../src/client";
-import type { Node, Rendered } from "../src/wire";
-import { forgetWorkers } from "../src/worker";
-import { FakeSocket, FakeWorker, fakeFetch, tick } from "./fakes";
+import { PageClient } from "../src/client.js";
+import type { Node, Rendered } from "../src/wire.js";
+import { forgetWorkers } from "../src/worker.js";
+import { FakeSocket, FakeWorker, fakeFetch, tick } from "./fakes.js";
 
 const tree: Node = {
   k: "root",

@@ -1,4 +1,4 @@
-import type { Cells, Node, Op } from "./wire";
+import type { Cells, Node, Op } from "./wire.js";
 
 // under says whether key is k or inside it.
 const under = (key: string, k: string) => key === k || key.startsWith(`${k}/`);

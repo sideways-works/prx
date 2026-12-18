@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BrowserFailure, forgetWorkers, pluginWorker } from "../src/worker";
-import { FakeWorker, fakeFetch, tick } from "./fakes";
+import { BrowserFailure, forgetWorkers, pluginWorker } from "../src/worker.js";
+import { FakeWorker, fakeFetch, tick } from "./fakes.js";
 
 // the smallest module there is
 const empty = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);

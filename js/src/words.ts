@@ -1,4 +1,4 @@
-import type { Cells, Value } from "./wire";
+import type { Cells, Value } from "./wire.js";
 
 // Translate looks a key up in the plugin's words, with its arguments.
 export type Translate = (key: string, args: Record<string, unknown>) => string;
