@@ -1,0 +1,12 @@
+{
+  "lines": { "one": "{n} line", "other": "{n} lines" },
+  "words": { "one": "{n} word", "other": "{n} words" },
+  "loading": "Loading the file",
+  "saving": "Saving",
+  "saved": "Saved",
+  "unsaved": "Unsaved changes. Press Ctrl+S to save.",
+  "readOnly": "Read only",
+  "failed": "The file couldn't be read. Reload the page to try again.",
+  "saveFailed": "Not saved. Press Ctrl+S to try again.",
+  "unreachable": "The editor can't reach the page. Reload it to try again."
+}

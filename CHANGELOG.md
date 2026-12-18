@@ -206,6 +206,37 @@ Migrating a plugin:
 - Declare where an element mounts with `.Needs(access).Mount(...)`; the
   props it declares are what the point passes it.
 
+### The editor example
+
+- New: `examples/editor`, a plugin whose own UI is a CodeMirror 6 editor
+  of one file: the template for a repository-type plugin. Its bundle is
+  an entry, chunks loaded as a file needs them and a classic worker,
+  built with esbuild (`npm run build`), which writes the manifest's
+  `ui.bundle` with each file's SHA-256; `npm run check` fails when the
+  manifest doesn't list what the build makes. Its element,
+  `prx-editor-file`, mounts at `file.editor`, reads and saves its file
+  through `host.call`, emits `dirty` and `title`, and follows the theme.
+  It runs under `prx.FramePolicy` as it is: it draws into a shadow root,
+  where CodeMirror's styles go into constructed style sheets.
+- `framedElements` answers a `FramedElements`: the same function, with
+  `update(context)` that tells every frame it mounted a new page context
+  (a theme, tokens, a language), each keeping its own element, and that
+  later frames start from.
+- Browser tests (`js/e2e/editor.spec.ts`) frame the example as a page's
+  element in Chromium and Firefox (and WebKit in CI): the file is read
+  and saved through the host; the document, selection and undo history
+  survive patches of the element's props and of a sibling in the same
+  frame, never loaded again; a new theme reaches it; its chunks and worker
+  load with no policy violation. `npm run test:browser` builds the example
+  and checks its manifest first.
+
+Migrating a host:
+
+- Send a new theme or language to framed elements with
+  `elements.update(...)` on what `framedElements` answers.
+- A repository-type plugin's UI looks like the example: see its README
+  for what a host does at its point.
+
 ## v0.2.0
 
 ### Roles are the host's

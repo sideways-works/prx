@@ -388,6 +388,9 @@ element's own, and the element's `access` in `ui.elements`.
   `(tag, fields, send)` with the same props as its fields. New props at
   the same point are set on the same instance.
 
+`examples/editor` is a whole plugin built this way, a CodeMirror editor
+mounted at a file view's point; its README says what a host does for it.
+
 ## Conformance
 
 Run `hosttest.Run` in the host's own tests against the host's real API,

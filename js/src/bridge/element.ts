@@ -4,7 +4,7 @@
 // the element once and sets the props that changed on that same instance,
 // so whatever it holds (a document, a cursor, an undo history) stays.
 import type { Elements, Mounted } from "../render.js";
-import { type Handlers, serve } from "./host.js";
+import { type Handlers, type Served, serve } from "./host.js";
 import type { Host } from "./ui.js";
 import type { Context } from "./wire.js";
 
@@ -20,11 +20,24 @@ export type FramedOptions = {
   label?: (tag: string) => string;
 };
 
+// FramedElements mounts the plugin's own elements framed, and tells every
+// frame it mounted a new page context with update, such as another theme
+// or language: the frames stay, and so does what their elements hold.
+export type FramedElements = Elements & {
+  update(next: Partial<Omit<Context, "element">>): void;
+};
+
 // framedElements mounts each of the plugin's own elements in a frame
 // sandboxed with allow-scripts alone, which reaches the page through the
 // bridge alone; the frame's height follows the UI's.
-export function framedElements(opts: FramedOptions): Elements {
-  return (tag, fields, send): Mounted => {
+export function framedElements(opts: FramedOptions): FramedElements {
+  let context = { ...opts.context };
+  const live = new Set<Served>();
+  const mount = (
+    tag: string,
+    fields: Record<string, unknown>,
+    send: (name: string, value: unknown) => void,
+  ): Mounted => {
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.title = opts.label?.(tag) ?? tag;
@@ -40,9 +53,10 @@ export function framedElements(opts: FramedOptions): Elements {
           opts.handlers.emit?.(name, value);
         },
       },
-      { ...opts.context, element: { tag, fields: current } },
+      { ...context, element: { tag, fields: current } },
       { frame, origin: "null" },
     );
+    live.add(served);
     const url = new URL(opts.src);
     url.hash = `prx-host=${encodeURIComponent(location.origin)}`;
     frame.src = url.href;
@@ -53,9 +67,19 @@ export function framedElements(opts: FramedOptions): Elements {
         for (const [k, v] of Object.entries(changed)) if (v === undefined) delete current[k];
         served.update({ element: { tag, fields: current } });
       },
-      close: () => served.close(),
+      close: () => {
+        live.delete(served);
+        served.close();
+      },
     };
   };
+  return Object.assign(mount, {
+    update: (next: Partial<Omit<Context, "element">>) => {
+      const { element: _, ...rest } = next as Partial<Context>;
+      context = { ...context, ...rest };
+      for (const s of live) s.update(rest);
+    },
+  });
 }
 
 // mountElement makes the element the frame's context names, sets its

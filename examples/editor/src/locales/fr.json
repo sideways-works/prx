@@ -1,0 +1,12 @@
+{
+  "lines": { "one": "{n} ligne", "other": "{n} lignes" },
+  "words": { "one": "{n} mot", "other": "{n} mots" },
+  "loading": "Chargement du fichier",
+  "saving": "Enregistrement",
+  "saved": "Enregistré",
+  "unsaved": "Modifications non enregistrées. Appuyez sur Ctrl+S pour enregistrer.",
+  "readOnly": "Lecture seule",
+  "failed": "Le fichier n'a pas pu être lu. Rechargez la page pour réessayer.",
+  "saveFailed": "Non enregistré. Appuyez sur Ctrl+S pour réessayer.",
+  "unreachable": "L'éditeur n'atteint pas la page. Rechargez-la pour réessayer."
+}

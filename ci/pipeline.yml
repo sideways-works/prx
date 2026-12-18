@@ -109,7 +109,9 @@ js-task: &js-task
 
 # The bridge's browser tests: a sandboxed frame on another origin in
 # Chromium, Firefox and WebKit, in the image that holds the browsers of the
-# Playwright version js/package.json pins.
+# Playwright version js/package.json pins. test:browser also builds the
+# editor example, checks its manifest lists the bundle it builds, and
+# frames it as a page's element.
 browser-task: &browser-task
   platform: linux
   image_resource:

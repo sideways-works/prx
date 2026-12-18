@@ -36,9 +36,10 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "biome check . && tsc --noEmit -p tsconfig.json",
+    "lint": "biome check . && biome check --vcs-enabled=false ../examples/editor/src ../examples/editor/build.mjs ../examples/editor/package.json && tsc --noEmit -p tsconfig.json",
     "format": "biome check --write .",
-    "test:browser": "npm run -s build && playwright test"
+    "test:browser": "npm run -s build && npm run -s example && playwright test",
+    "example": "cd ../examples/editor && npm ci --no-audit --no-fund && npm run -s check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

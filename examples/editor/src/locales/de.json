@@ -1,0 +1,12 @@
+{
+  "lines": { "one": "{n} Zeile", "other": "{n} Zeilen" },
+  "words": { "one": "{n} Wort", "other": "{n} Wörter" },
+  "loading": "Die Datei wird geladen",
+  "saving": "Wird gespeichert",
+  "saved": "Gespeichert",
+  "unsaved": "Ungespeicherte Änderungen. Mit Strg+S speichern.",
+  "readOnly": "Nur lesen",
+  "failed": "Die Datei konnte nicht gelesen werden. Lade die Seite neu, um es noch einmal zu versuchen.",
+  "saveFailed": "Nicht gespeichert. Mit Strg+S noch einmal versuchen.",
+  "unreachable": "Der Editor erreicht die Seite nicht. Lade sie neu, um es noch einmal zu versuchen."
+}
