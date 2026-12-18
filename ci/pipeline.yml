@@ -1,6 +1,6 @@
 # Concourse pipeline (team sideways-works): gofmt, go vet, golangci-lint,
 # the tests and the WebAssembly build of all three modules, and the lint,
-# tests and build of the browser client in js/, on every push to main and
+# tests, browser tests and build of the browser client in js/, on every push to main and
 # on every release tag v<version>, with the result on the commit. A Go
 # module needs no publishing: the tags are the releases. A tag also
 # publishes the browser client, @sideways-works/prx, at that version to
@@ -107,6 +107,27 @@ js-task: &js-task
       npm test
       npm run -s build
 
+# The bridge's browser tests: a sandboxed frame on another origin in
+# Chromium, Firefox and WebKit, in the image that holds the browsers of the
+# Playwright version js/package.json pins.
+browser-task: &browser-task
+  platform: linux
+  image_resource:
+    type: registry-image
+    source: {repository: mcr.microsoft.com/playwright, tag: v1.63.0-noble}
+    version: {digest: "sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"}
+  inputs: [{name: repo}]
+  caches: [{path: cache}]
+  run:
+    path: bash
+    dir: repo/js
+    args:
+    - -euc
+    - |
+      export npm_config_cache=$PWD/../../cache/npm
+      npm ci --no-audit --no-fund
+      npm run -s test:browser
+
 jobs:
 - name: check
   plan:
@@ -124,6 +145,9 @@ jobs:
     - task: js
       tags: [cloud]
       config: *js-task
+    - task: browser
+      tags: [cloud]
+      config: *browser-task
   on_success: {put: status, inputs: [repo], params: {state: success}, tags: [cloud]}
   on_failure: {put: status, inputs: [repo], params: {state: failure}, tags: [cloud]}
   on_error: {put: status, inputs: [repo], params: {state: error}, tags: [cloud]}
@@ -146,6 +170,9 @@ jobs:
     - task: js
       tags: [cloud]
       config: *js-task
+    - task: browser
+      tags: [cloud]
+      config: *browser-task
   on_success: {put: status, inputs: [repo], params: {state: success, context: release}, tags: [cloud]}
   on_failure: {put: status, inputs: [repo], params: {state: failure, context: release}, tags: [cloud]}
   on_error: {put: status, inputs: [repo], params: {state: error, context: release}, tags: [cloud]}
