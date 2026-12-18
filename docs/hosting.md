@@ -156,9 +156,20 @@ spells a kind by hand.
 
 ## The browser
 
+`@sideways-works/prx`, in `js/`, is the browser's side of this contract,
+and imports no UI library: the page socket (`PageClient`), the patch
+applier, the worker and its bootstrap (`worker.js`), and a renderer
+(`mount`) that draws each element kind through an adapter of the host's
+look (`setAdapter({components, tokens, theme})`), plain HTML where the
+adapter has none. Its README lists the routes the host serves for it: a
+page's first render, its events, and its socket. The rest of this section
+is what it does, for a host that writes its own.
+
 A plugin's WebAssembly build runs in a worker with no network. The host
 loads it with Go's `wasm_exec.js` and:
 
+- serves the worker's script from its own origin with the policy
+  `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'`;
 - defines `prxPush(pageID, json)` before it starts the program: a page's
   own changes arrive there;
 - defines `prxReady()`, which the program calls once it can take calls;

@@ -1,11 +1,15 @@
 # Concourse pipeline (team sideways-works): gofmt, go vet, golangci-lint,
-# the tests and the WebAssembly build of all three modules on every push to
-# main and on every release tag v<version>, with the result on the commit.
-# A Go module needs no publishing: the tags are the releases. Every step
+# the tests and the WebAssembly build of all three modules, and the lint,
+# tests and build of the browser client in js/, on every push to main and
+# on every release tag v<version>, with the result on the commit. A Go
+# module needs no publishing: the tags are the releases. A tag also
+# publishes the browser client, @sideways-works/prx, at that version to
+# GitHub Packages. Every step
 # runs on the cloud workers; only the resource checks stay untagged. Set it
 # with:
 #   fly -t ci set-pipeline --team sideways-works -p prx -c ci/pipeline.yml -l <vars>
-# github_token reads the repository and writes the commit statuses.
+# github_token reads the repository and writes the commit statuses;
+# npm_write_token (write:packages) reaches the publish step alone.
 resource_types:
 - name: cogito
   type: registry-image
@@ -80,6 +84,27 @@ check-task: &check-task
       GOOS=js GOARCH=wasm go build ./...
       GOOS=js GOARCH=wasm go build -o "$(mktemp -d)/conformance.wasm" ./hosttest/cmd/prx-conformance
 
+# The browser client's checks: Biome, tsc, the tests and the build.
+js-task: &js-task
+  platform: linux
+  image_resource:
+    type: registry-image
+    source: {repository: node, tag: 26.13.1}
+    version: {digest: "sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac"}
+  inputs: [{name: repo}]
+  caches: [{path: cache}]
+  run:
+    path: bash
+    dir: repo/js
+    args:
+    - -euc
+    - |
+      export npm_config_cache=$PWD/../../cache/npm
+      npm ci --no-audit --no-fund
+      npm run -s lint
+      npm test
+      npm run -s build
+
 jobs:
 - name: check
   plan:
@@ -90,9 +115,13 @@ jobs:
     inputs: [repo]
     params: {state: pending}
     tags: [cloud]
-  - task: check
-    tags: [cloud]
-    config: *check-task
+  - in_parallel:
+    - task: check
+      tags: [cloud]
+      config: *check-task
+    - task: js
+      tags: [cloud]
+      config: *js-task
   on_success: {put: status, inputs: [repo], params: {state: success}, tags: [cloud]}
   on_failure: {put: status, inputs: [repo], params: {state: failure}, tags: [cloud]}
   on_error: {put: status, inputs: [repo], params: {state: error}, tags: [cloud]}
@@ -108,9 +137,71 @@ jobs:
     inputs: [repo]
     params: {state: pending, context: release}
     tags: [cloud]
-  - task: check
-    tags: [cloud]
-    config: *check-task
+  - in_parallel:
+    - task: check
+      tags: [cloud]
+      config: *check-task
+    - task: js
+      tags: [cloud]
+      config: *js-task
   on_success: {put: status, inputs: [repo], params: {state: success, context: release}, tags: [cloud]}
   on_failure: {put: status, inputs: [repo], params: {state: failure, context: release}, tags: [cloud]}
   on_error: {put: status, inputs: [repo], params: {state: error, context: release}, tags: [cloud]}
+
+# The browser client goes to GitHub's npm registry at the version its tag
+# names. Only the publish holds the token: the install's and the build's
+# scripts never see it, and the npmrc names it by its variable, never by
+# its value.
+- name: publish
+  plan:
+  - get: source
+    resource: release-tag
+    trigger: true
+    tags: [cloud]
+  - task: publish
+    tags: [cloud]
+    config:
+      platform: linux
+      image_resource:
+        type: registry-image
+        source: {repository: node, tag: 26.13.1}
+        version: {digest: "sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac"}
+      inputs: [{name: source}]
+      caches: [{path: cache}]
+      params:
+        NODE_AUTH_TOKEN: ((npm_write_token))
+      run:
+        path: bash
+        dir: source/js
+        args:
+        - -euc
+        - |
+          token=${NODE_AUTH_TOKEN:-}
+          unset NODE_AUTH_TOKEN
+          [ -n "$token" ] || { echo "NODE_AUTH_TOKEN is empty: the job passes the npm_write_token var" >&2; exit 1; }
+          export npm_config_cache=$PWD/../../cache/npm
+
+          # The git resource writes the tag it found beside the checkout.
+          tag=$(tr -d '[:space:]' < ../.git/ref)
+          name=$(node -p 'require("./package.json").name')
+          version=$(node -p 'require("./package.json").version')
+          registry=$(node -p 'require("./package.json").publishConfig?.registry')
+          [ "$name" = @sideways-works/prx ] && [ "$registry" = https://npm.pkg.github.com ] ||
+            { echo "package.json doesn't publish @sideways-works/prx to npm.pkg.github.com" >&2; exit 1; }
+          [ "$tag" = "v$version" ] ||
+            { echo "the tag $tag names another version than package.json's $version" >&2; exit 1; }
+
+          npm ci --no-audit --no-fund
+          npm run -s build
+
+          npmrc=$PWD/../../npmrc
+          printf '%s\n' '@sideways-works:registry=https://npm.pkg.github.com' \
+            '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$npmrc"
+
+          # A version already out is done: a rerun of the tag is no failure.
+          if [ "$(NODE_AUTH_TOKEN=$token npm view "$name@$version" version --userconfig "$npmrc" 2>/dev/null)" = "$version" ]; then
+            echo "$name $version is already published; nothing to do"
+            exit 0
+          fi
+          NODE_AUTH_TOKEN=$token npm publish --ignore-scripts --userconfig "$npmrc"
+          echo "published $name $version"
