@@ -26,10 +26,14 @@ version line.
   viewer's page ends as `signed_out`) and `UIRequests` (the UI origin
   takes GET and HEAD alone, serves no route, redirects nowhere, sets no
   cookie).
-- The bundle's address may name its digest in a host name's label (its
-  first 32 hex digits or more, a label being at most 63 characters) as
-  well as in its path; every UI answer is checked to allow no
-  credentials.
+- Breaking: the bundle is served and framed on an origin of its pin's
+  own, a host name with a label that starts the bundle's digest (32 hex
+  digits or more; a label holds at most 63 characters). A shared origin
+  with the digest in the path fails. Every UI answer is checked to allow
+  no credentials.
+- `Approvals.TrustedModule`: a trusted plugin's module element at a point
+  (a panel, a page of its own) mounts in the page where the host offers
+  trust, framed where it doesn't. `OwnModule` covers it.
 
 Migrating a host:
 
@@ -40,7 +44,8 @@ Migrating a host:
   access check.
 - Check a tree's size against `prx.MaxTreeBytes` before you keep it.
 - Answer `Approvals`, `Pins`, `Session` and `UIRequests` where you can.
-- Serve each pin's UI on an origin of its own, never shared.
+- Serve each pin's UI on an origin of its own, named by its digest,
+  never shared.
 
 ## v0.3.1 (unreleased)
 

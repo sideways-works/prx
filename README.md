@@ -179,16 +179,22 @@ Four checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
-  until an admin approves it, and the bundle stays framed, inside a
-  border naming the plugin, when the plugin is trusted;
+  until an admin approves it; the bundle stays framed, inside a border
+  naming the plugin, when the plugin is trusted; and a trusted module's
+  element at a point mounts in the page where the host offers trust,
+  framed where it doesn't;
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;
 - `hosttest.Session`, on a page: an event after the viewer signed out
   ends the page as `signed_out`;
 - `hosttest.UIRequests`: the plugin's UI origin takes `GET` and `HEAD`
   alone (405 for the rest), answers 404 and never a redirect where it
-  serves nothing, a route's path among them, and sets no cookie and allows
-  no credentials.
+  serves nothing (a route's path, an `/api/…` path, another pin's
+  address), and sets no cookie and allows no credentials.
+
+The bundle is served, and framed, on an origin of its pin's own: a host
+name with a label that starts the bundle's digest, 32 hex digits or more
+(a label holds at most 63 characters).
 
 [Hosting](docs/hosting.md) is the contract these check, and lists what
 no kit can check.

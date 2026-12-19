@@ -334,11 +334,12 @@ type Own string
 const (
 	// OwnBundle is the UI of ui.bundle.
 	OwnBundle Own = "bundle"
-	// OwnElement is an element the plugin's describe names in ui.elements,
-	// in a page (prx.Element) or at a mount point.
+	// OwnElement is an element the plugin's bundle defines (describe's
+	// ui.elements), in a page (prx.Element) or at a mount point.
 	OwnElement Own = "element"
-	// OwnModule is the module of custom elements describe names as
-	// ui.module (prx.Embed).
+	// OwnModule is an element of the module describe names as ui.module:
+	// embedded in a described page (prx.Embed), or mounted by the host at
+	// one of its points, as a panel or as a page of its own.
 	OwnModule Own = "module"
 )
 

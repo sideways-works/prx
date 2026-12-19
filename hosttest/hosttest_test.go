@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sideways-works/prx"
@@ -336,21 +337,33 @@ func (*kitHost) Frame(testing.TB) hosttest.Frame {
 	}
 }
 
-// UIRequest answers GET and HEAD with what UI serves, 404 where it serves
-// nothing, and refuses every other method.
-func (h *kitHost) UIRequest(tb testing.TB, method, p string) (int, http.Header) {
+// UIRequest answers GET and HEAD on the UI origin with what UI serves at
+// the address's path, 404 where it serves nothing, and refuses every other
+// method.
+func (h *kitHost) UIRequest(tb testing.TB, method, address string) (int, http.Header) {
 	tb.Helper()
 
 	if method != http.MethodGet && method != http.MethodHead {
 		return http.StatusMethodNotAllowed, http.Header{"Allow": {"GET, HEAD"}}
 	}
 
-	r, ok := h.UI(tb, p)
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme+"://"+u.Host != uiOrigin() {
+		return http.StatusNotFound, http.Header{}
+	}
+
+	r, ok := h.UI(tb, strings.TrimPrefix(u.Path, "/"))
 	if !ok {
 		return http.StatusNotFound, http.Header{}
 	}
 
 	return http.StatusOK, r.Header
+}
+
+// TrustedModule mounts the module's element in the page: the kit host
+// offers trust.
+func (*kitHost) TrustedModule(testing.TB) (hosttest.Frame, bool) {
+	return hosttest.Frame{PageOrigin: pageOrigin, InPage: true, Label: hosttest.Name}, true
 }
 
 // Unapproved draws a placeholder naming the plugin.

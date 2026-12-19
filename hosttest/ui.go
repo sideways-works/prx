@@ -127,8 +127,8 @@ func bundleServed(h Host) func(testing.TB) {
 			}
 
 			u, err := url.Parse(r.URL)
-			if err != nil || !ofDigest(u, digest) {
-				tb.Errorf("%s is served at %q: want an address of the bundle's digest %s", p, r.URL, digest)
+			if err != nil || !perPin(u, digest) {
+				tb.Errorf("%s is served at %q: want an origin of the pin's own, a host name whose label starts the bundle's digest %s", p, r.URL, digest)
 			} else if origin == "" {
 				origin = u.Scheme + "://" + u.Host
 			} else if o := u.Scheme + "://" + u.Host; o != origin {
@@ -237,6 +237,37 @@ func approvals(h Host) func(testing.TB) {
 		if !strings.Contains(f.Label, Name) {
 			tb.Errorf("the frame's border is labelled %q: want the plugin's name, %s", f.Label, Name)
 		}
+
+		m, offered := a.TrustedModule(tb)
+		trustedModule(tb, m, offered)
+	}
+}
+
+// trustedModule checks how a host mounts a trusted plugin's module at a
+// point: in its page where it offers trust, framed where it doesn't, and
+// labelled with the plugin's name either way.
+func trustedModule(tb testing.TB, f Frame, offered bool) {
+	tb.Helper()
+
+	if !strings.Contains(f.Label, Name) {
+		tb.Errorf("the trusted module is labelled %q: want the plugin's name, %s", f.Label, Name)
+	}
+
+	if offered {
+		if !f.InPage {
+			tb.Errorf("the host offers trust and mounts the trusted module %+v: want it in the page", f)
+		}
+
+		return
+	}
+
+	tokens := strings.Fields(f.Sandbox)
+	if f.InPage || !slices.Contains(tokens, "allow-scripts") || slices.Contains(tokens, "allow-same-origin") {
+		tb.Errorf("the host offers no trust and mounts the module %+v: want it framed, sandboxed with allow-scripts and without allow-same-origin", f)
+	}
+
+	if u, err := url.Parse(f.Src); err != nil || u.Scheme+"://"+u.Host == f.PageOrigin {
+		tb.Errorf("the module's frame is at %q: want an origin other than the page's", f.Src)
 	}
 }
 
@@ -270,8 +301,8 @@ func inFrame(tb testing.TB, f Frame) {
 		tb.Errorf("the frame's origin is the page's, %s: the UI runs on an origin of its own", o)
 	}
 
-	if !ofDigest(u, BundleDigest()) {
-		tb.Errorf("the frame's address %q isn't under the bundle's digest", f.Src)
+	if !perPin(u, BundleDigest()) {
+		tb.Errorf("the frame's address %q isn't on an origin of the pin's own, named by the bundle's digest", f.Src)
 	}
 
 	if got := frag(u.Fragment, "prx-host"); got != f.PageOrigin {
@@ -283,23 +314,19 @@ func inFrame(tb testing.TB, f Frame) {
 // label holds: a label is at most 63 characters, the digest 64.
 const minDigestLabel = 32
 
-// ofDigest says whether u is an address of the bundle's digest: a segment
-// of its path, or a label of its host name that starts the digest, of
-// minDigestLabel digits or more.
-func ofDigest(u *url.URL, digest string) bool {
-	if slices.Contains(strings.Split(u.Path, "/"), digest) {
-		return true
-	}
-
+// perPin says whether u is on an origin of the bundle's pin alone: its
+// host name has a label that starts the digest, of minDigestLabel digits
+// or more.
+func perPin(u *url.URL, digest string) bool {
 	return slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(l string) bool {
 		return len(l) >= minDigestLabel && strings.HasPrefix(digest, l)
 	})
 }
 
-// originServesFiles checks the plugin's UI origin serves nothing but files: it
-// refuses every method but GET and HEAD, answers 404 and never a redirect
-// where it serves nothing, a route's path among them, and sets no cookie
-// and allows no credentials.
+// originServesFiles checks the plugin's UI origin serves nothing but the
+// pin's files: it refuses every method but GET and HEAD, answers 404 and
+// never a redirect where it serves nothing, a route's path and another
+// pin's address among them, and sets no cookie and allows no credentials.
 func originServesFiles(h Host) func(testing.TB) {
 	return func(tb testing.TB) {
 		tb.Helper()
@@ -308,6 +335,20 @@ func originServesFiles(h Host) func(testing.TB) {
 		if !ok {
 			skip(tb, "the UI origin takes GET and HEAD alone, serves no route, redirects nowhere and sets no cookie", "UIRequests (UIRequest)")
 		}
+
+		doc, okDoc := h.UI(tb, "")
+		entry, okEntry := h.UI(tb, BundleEntry)
+
+		if !okDoc || !okEntry {
+			tb.Fatalf("the host serves no frame document or entry")
+		}
+
+		u, err := url.Parse(entry.URL)
+		if err != nil {
+			tb.Fatalf("the entry's address %q: %v", entry.URL, err)
+		}
+
+		origin := u.Scheme + "://" + u.Host
 
 		answered := func(what string, header http.Header) {
 			if header.Get("Set-Cookie") != "" {
@@ -319,32 +360,51 @@ func originServesFiles(h Host) func(testing.TB) {
 			}
 		}
 
-		if status, header := r.UIRequest(tb, http.MethodHead, BundleEntry); status != http.StatusOK {
-			tb.Errorf("HEAD %s answers %d, want 200", BundleEntry, status)
+		if status, header := r.UIRequest(tb, http.MethodHead, entry.URL); status != http.StatusOK {
+			tb.Errorf("HEAD %s answers %d, want 200", entry.URL, status)
 		} else {
-			answered("HEAD "+BundleEntry, header)
+			answered("HEAD "+entry.URL, header)
 		}
 
 		for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-			for _, p := range []string{"", BundleEntry} {
-				status, header := r.UIRequest(tb, m, p)
+			for _, at := range []string{doc.URL, entry.URL} {
+				status, header := r.UIRequest(tb, m, at)
 				if status != http.StatusMethodNotAllowed {
-					tb.Errorf("%s %q on the UI origin answers %d, want 405", m, p, status)
+					tb.Errorf("%s %s answers %d, want 405", m, at, status)
 				}
 
-				answered(m+" "+p, header)
+				answered(m+" "+at, header)
 			}
 		}
 
-		for _, p := range []string{"routes/ping", "api/v1/ping", "ui", "ui/missing.js", manifestFile} {
-			status, header := r.UIRequest(tb, http.MethodGet, p)
+		other := strings.Repeat("0", len(BundleDigest()))
+		nothing := []string{
+			"/api/v1/ping",
+			"/api/v1/plugins/" + Name + "/routes/ping",
+			"/routes/ping",
+			"/" + Name + "/routes/ping",
+			"/" + other + "/" + BundleEntry,
+			"/" + other + "/",
+		}
+
+		for _, at := range append(prefixed(origin, nothing), strings.TrimSuffix(doc.URL, "/")+"/ui", strings.TrimSuffix(doc.URL, "/")+"/"+manifestFile) {
+			status, header := r.UIRequest(tb, http.MethodGet, at)
 			if status != http.StatusNotFound {
-				tb.Errorf("GET %q on the UI origin answers %d, want 404: it serves the bundle's files alone, and redirects nowhere", p, status)
+				tb.Errorf("GET %s answers %d, want 404: the UI origin serves the pin's files alone, and redirects nowhere", at, status)
 			}
 
-			answered("GET "+p, header)
+			answered("GET "+at, header)
 		}
 	}
+}
+
+func prefixed(origin string, paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, origin+p)
+	}
+
+	return out
 }
 
 // frag is a value of a fragment written as a query.

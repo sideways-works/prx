@@ -97,6 +97,11 @@ type Approvals interface {
 	// plugin trusted as far as the host trusts any plugin (approved alone,
 	// on a host that offers no trust).
 	Trusted(tb testing.TB) Frame
+	// TrustedModule says how the host mounts the reference plugin's
+	// module's element (describe's ui.module) at a point of its own, as a
+	// page or a panel, with its code approved and the plugin trusted as far
+	// as the host trusts any plugin, and whether the host offers trust.
+	TrustedModule(tb testing.TB) (f Frame, offered bool)
 }
 
 // Pins is a host whose admin removes a plugin's pin.
@@ -109,10 +114,10 @@ type Pins interface {
 // UIRequests is a host a test can send any request to on the plugin's UI
 // origin.
 type UIRequests interface {
-	// UIRequest sends method to path on the reference plugin's UI
-	// origin, path inside the release as UI takes it ("" for the bundle's
-	// root), following no redirect, and answers the status and header.
-	UIRequest(tb testing.TB, method, path string) (status int, header http.Header)
+	// UIRequest sends method to address, a full address on the reference
+	// plugin's UI origin, following no redirect, and answers the status and
+	// header.
+	UIRequest(tb testing.TB, method, address string) (status int, header http.Header)
 }
 
 // Session is an open page whose viewer can be signed out.
