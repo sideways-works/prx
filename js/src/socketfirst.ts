@@ -6,12 +6,13 @@
 //   {type: "render", seq?, tree, cells, messages, ...}  the page, from scratch
 //   {type: "patch", seq, id?, ops}                    an event's change, or a push
 //   {type: "problem", seq?, id?, problem, ops?}       the plugin's own refusal
-//   {type: "refused", id, code}                       refused before the plugin ran
+//   {type: "refused", seq?, id, code}                 refused before the plugin ran
 //   {type: "error", code, message?}                   the page ends; the host closes
 // Patches are numbered: each seq is one past the last, from the render's
 // (0 when it has none). A patch, or a problem with ops, whose seq is
-// missing, repeats or skips one means a change was lost: the page opens
-// again and the host renders it anew.
+// missing, repeats or skips one means a change was lost, as does any
+// message whose seq does: the page opens again and the host renders it
+// anew.
 // A close with 4401, 4403 or 4404 ends the page too. Any other close
 // opens the page again, and the host renders it anew, as long as it
 // takes. A host that refuses the upgrade (401, 403, 404) is a close the
@@ -143,6 +144,7 @@ class SocketFirst implements Connection {
         });
         return;
       case "refused":
+        if (this.drawn && !this.next(m)) return;
         this.sink.answer({ type: "refused", ...id, code: pageErrorCode(m.code) });
         return;
       case "error":

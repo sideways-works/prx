@@ -546,7 +546,11 @@ describe("socketFirst", () => {
     last().push({ type: "problem", problem: { key: "full" } });
     expect(c.state.notice).toEqual({ key: "full" });
     expect(last().readyState).toBe(1);
-    // with ops, it does
+    // a refusal may carry the next seq
+    last().push({ type: "refused", seq: 2, id: 1, code: "forbidden" });
+    last().push({ type: "patch", seq: 3, ops: [{ op: "cell", id: "n", v: 3 }] });
+    expect(c.state.cells).toEqual({ n: 3 });
+    // with ops, a problem needs one
     last().push({ type: "problem", problem: { key: "full" }, ops: bump });
     expect(last().readyState).toBe(3);
     expect(c.state).toMatchObject({ stale: true, reconnecting: true });
@@ -565,9 +569,11 @@ describe("socketFirst", () => {
     host.misplace(undefined, bump, "gap");
     expect(c.send("root/add", "@click")).toBeUndefined();
     lost.push({ type: "patch", seq: 4, ops: bump });
+    lost.push({ type: "refused", id: 1, code: "forbidden" });
     lost.push({ type: "problem", problem: { key: "full" } });
     expect(c.state.cells).toEqual({ n: 0 });
     expect(c.state.notice).toBeUndefined();
+    expect(c.state.refused).toBeUndefined();
     expect(lost.sent).toEqual([]);
     c.close();
   });
@@ -621,6 +627,41 @@ describe("requestFirst", () => {
     host.back();
     expect(last().sent[0]).toMatchObject({ page: "" });
     expect(c.state.cells).toEqual({ n: 0 });
+    c.close();
+  });
+
+  it("renders anew by request, with live updates off, after a patch with no seq", async () => {
+    let n = 0;
+    const gets: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          const { id } = JSON.parse(String(init.body)) as { id: number };
+          return Response.json({ type: "patch", event: id, ops: bump });
+        }
+        gets.push(url);
+        n++;
+        return Response.json({
+          page: `open-${n}`,
+          seq: 1,
+          tree,
+          cells: { n: n * 10 },
+          live: false,
+        });
+      }),
+    );
+    const c = new PageClient({
+      transport: requestFirst({ base: "/x/pages/p" }),
+      lang: "en",
+      again: 0,
+    });
+    await vi.waitFor(() => expect(c.state.cells).toEqual({ n: 10 }));
+    c.press("root/add", "@click");
+    await vi.waitFor(() => expect(c.state.cells).toEqual({ n: 20 }));
+    expect(gets).toHaveLength(2);
+    expect(c.state).toMatchObject({ pressed: {}, stale: false });
+    expect(FakeSocket.all).toEqual([]);
     c.close();
   });
 

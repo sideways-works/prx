@@ -47,6 +47,8 @@ class RequestFirst implements Connection {
   private wait = 500;
   private ws: WebSocket | null = null;
   private done = false;
+  // anew: a request renders the page from scratch
+  private anew = false;
   private readonly unsent: Outgoing[] = [];
   private props: Record<string, string>;
 
@@ -130,8 +132,7 @@ class RequestFirst implements Connection {
     let ops: Answer["ops"];
     if (r.seq !== undefined || r.type === "patch" || r.ops?.length) {
       if (typeof r.seq !== "number" || r.seq !== this.seq + 1 || !this.id) {
-        this.id = "";
-        this.ws?.close();
+        this.lose();
         return;
       }
       this.seq = r.seq;
@@ -144,6 +145,23 @@ class RequestFirst implements Connection {
       ...(code !== undefined ? { code: pageErrorCode(code) } : {}),
       ...(ops ? { ops, ...(data ? { data } : {}) } : {}),
       ...(r.type === "patch" ? {} : { text: r.text ?? { v: message ?? "" } }),
+    });
+  }
+
+  // lose renders the page from scratch, its last change lost: the next
+  // socket asks for it anew (no page), or, with live updates off, a
+  // request does.
+  private lose() {
+    this.id = "";
+    if (this.live) {
+      this.ws?.close();
+      return;
+    }
+    if (this.anew) return;
+    this.anew = true;
+    this.sink.lost(true);
+    void this.first().finally(() => {
+      this.anew = false;
     });
   }
 
