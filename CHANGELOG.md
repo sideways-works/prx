@@ -15,7 +15,8 @@ version line.
   `id`, as its wire says. Two come built in:
   - `requestFirst({base, token})`, the default and today's flow: the
     first render from `GET base`, the page socket `base/live` opened with
-    `{token, page, lang, props}`, patches in order (a gap renders anew),
+    `{token, page, lang, props}`, patches numbered by `seq` (a gap, a
+    repeat or a patch with none renders anew),
     `POST base/events` with live updates off, and the worker's reads.
     `new PageClient({base, token, ...})` still means it.
   - `socketFirst({url, credentials: "cookie", probe})`: one socket per
@@ -23,7 +24,12 @@ version line.
     Its first message is the render; events carry an `id` the answer
     echoes; a push is a `patch` with none; `problem` is the plugin's
     refusal, `refused` (with a `code`) the host's; `{type: "error", code}`
-    ends the page. Any other close opens the page again, for as long as
+    ends the page. Patches are numbered as requestFirst's are: the
+    render's `seq` (0 when it has none) is the base, and each `patch`,
+    and each `problem` with ops, carries `seq` one past the last. One that
+    skips a number, repeats one or has none means a change was lost: the
+    page drops the socket, applies nothing more from it, and opens again,
+    and the host renders it anew. Any other close opens the page again, for as long as
     it takes, backing off up to 15 seconds. A close before the host said
     anything, `tries` times in a row (3), calls `probe`, which says why
     the host refused the upgrade (the browser hides the status): a code
@@ -56,20 +62,32 @@ version line.
   `worker`'s cells and reads; without that, no worker takes a page over
   even when the render names a build.
 - requestFirst also ends the page on an `{type: "error", code}` message
-  on its socket; nothing else about its flow changes.
-- The page's wire is unchanged: `prx.Protocol` stays 3.
+  on its socket, and renders it anew after a patch, or an answer with
+  ops, that has no `seq` (it dropped their ops before); nothing else
+  about its flow changes.
+- The messages keep their shapes; a socket-first host adds `seq` (see
+  below). `prx.Protocol` stays 3.
 - Tests: `js/test/transports.test.ts` runs the same checks against a fake
   host of each wire (first render, an event and its patch, a push, the
   plugin's refusal, the host's refusal, each end, a dropped connection,
-  a page refused before it opens), and each transport's own.
+  a patch whose `seq` skips, repeats or is missing, a page refused before
+  it opens), and each transport's own.
 
 Migrating a host:
 
 - A host that speaks requestFirst needs nothing: `new PageClient({base,
-  token, page, props, lang})` works as before. To show why a page ended,
+  token, page, props, lang})` works as before. A patch it sends without
+  a `seq` now renders the page anew; its ops were dropped before. To show why a page ended,
   read `state.ended?.code` rather than `failed` alone.
 - A host whose page socket is opened with cookies and draws first, and
-  which wrote its own client for it, drops that client:
+  which wrote its own client for it, numbers its patches, then drops that
+  client. The render carries `seq`, the base (0 when it has none), and
+  each `patch`, an event's answer with no ops included, and each
+  `problem` with ops, carries `seq` one past the last the socket sent.
+  Number them where the socket writes them, under the lock that orders
+  the writes, so that a push and an event's answer go out in the order
+  of their numbers. Without `seq`, every patch renders the page anew.
+  Then:
 
   ```ts
   const client = new PageClient({

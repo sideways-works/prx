@@ -61,8 +61,8 @@ How the page reaches its host is its transport. `PageClient` keeps what it
 draws (the tree, pending events, the worker); the transport opens the
 page, says who the viewer is, and matches each answer to its event.
 `requestFirst({base, token})`, above, is the default: the first render
-from a request, a socket opened with the viewer's token, patches in
-order. A host that knows the viewer by the browser's cookies uses
+from a request, a socket opened with the viewer's token, patches
+numbered by `seq`. A host that knows the viewer by the browser's cookies uses
 `socketFirst`:
 
 ```ts
@@ -90,8 +90,18 @@ const client = new PageClient({
 Its socket's first message is the render; events carry an `id` that the
 answer echoes; a push is a `patch` with none; the plugin's refusal is a
 `problem`, the host's a `refused` with a `code`; `{type: "error", code}`
-ends the page. Any other close opens the page again, for as long as it
-takes; after a few closes before the host said anything, `probe` says
+ends the page.
+
+Both transports number patches. The render's `seq` is the base (0 when a
+socket-first render has none); each `patch`, and each `problem` with ops,
+carries `seq` one past the last. One that skips a number, repeats one or
+has none means a change was lost: the page drops the connection and opens
+again, and the host renders it anew. A socket-first host numbers them
+where its socket writes them, so pushes and answers go out in the order of
+their numbers.
+
+On a socket-first page, a close that doesn't end it opens the page again,
+for as long as it takes; after a few closes before the host said anything, `probe` says
 whether the host refused the upgrade (a code ends the page) or can't tell
 (undefined, or a failure: it keeps trying). It carries events alone: new
 props open the page again at the address `url` makes of them, which must
