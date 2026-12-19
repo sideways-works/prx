@@ -55,6 +55,72 @@ The host serves:
 
 The host contract is in prx's `docs/hosting.md`.
 
+## Transports
+
+How the page reaches its host is its transport. `PageClient` keeps what it
+draws (the tree, pending events, the worker); the transport opens the
+page, says who the viewer is, and matches each answer to its event.
+`requestFirst({base, token})`, above, is the default: the first render
+from a request, a socket opened with the viewer's token, patches
+numbered by `seq`. A host that knows the viewer by the browser's cookies uses
+`socketFirst`:
+
+```ts
+import { PageClient, socketFirst } from "@sideways-works/prx";
+
+const client = new PageClient({
+  transport: socketFirst({
+    // the address carries the props, encoded as the host reads them
+    url: ({ props, lang }) =>
+      `/api/v1/plugins/orders/pages/counter/live?${new URLSearchParams({ ...props, lang })}`,
+    credentials: "cookie",
+    // the browser hides why a host refused the upgrade: ask. Only a 401
+    // says signed out; a 5xx or a network error can't tell, so the page
+    // keeps opening again
+    probe: async () => {
+      const r = await fetch("/api/v1/user");
+      return r.status === 401 ? "signed_out" : r.ok ? "gone" : undefined;
+    },
+  }),
+  props: { repo: "shop" },
+  lang: "en",
+});
+```
+
+Its socket's first message is the render; events carry an `id` that the
+answer echoes; a push is a `patch` with none; the plugin's refusal is a
+`problem`, the host's a `refused` with a `code`; `{type: "error", code}`
+ends the page.
+
+Both transports number patches. The render's `seq` is the base (0 when a
+socket-first render has none); each `patch`, and each `problem` with ops,
+carries `seq` one past the last. One that skips a number, repeats one or
+has none means a change was lost: the page drops the connection and opens
+again, and the host renders it anew. A socket-first host numbers them
+where its socket writes them, so pushes and answers go out in the order of
+their numbers.
+
+On a socket-first page, a close that doesn't end it opens the page again,
+for as long as it takes; after a few closes before the host said anything, `probe` says
+whether the host refused the upgrade (a code ends the page) or can't tell
+(undefined, or a failure: it keeps trying). It carries events alone: new
+props open the page again at the address `url` makes of them, which must
+carry them, and no worker takes the page over.
+
+Both end a page the same way: `state.ended` is a `PageError`, `{code}`,
+whether the host closed with 4401, 4403 or 4404, sent `{type: "error",
+code}`, or refused the upgrade (`probe`). The codes are `signed_out`, `forbidden`, `gone`,
+`invalid` and `failed` (any other); show them in the reader's language.
+`state.refused` is the code of a refused event when the host gave one,
+`state.reconnecting` says the page renders anew once its connection is
+back, and `state.extra` holds the render's fields prx doesn't read.
+
+A host with another handshake writes its own `Transport`: `open(sink,
+{props, lang})` answers a `Connection` (`send`, `close`) and tells the
+`sink` each `render`, `answer` (with the `event` it answers), `lost`
+connection and `end`; `moves` says new props move the open page, and
+`worker` that it carries a worker's cells and reads.
+
 ## The bridge
 
 A plugin's own UI (its custom elements, an editor) runs in a sandboxed
