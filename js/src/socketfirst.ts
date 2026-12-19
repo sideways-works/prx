@@ -3,11 +3,15 @@
 // host draws the page first: its first message is the render. Then each
 // event is answered by its id, and changes the host's server runs arrive
 // as patches with none. Its messages:
-//   {type: "render", tree, cells, messages, ...}  the page, from scratch
-//   {type: "patch", id?, ops}                    an event's change, or a push
-//   {type: "problem", id?, problem, ops?}        the plugin's own refusal
-//   {type: "refused", id, code}                  refused before the plugin ran
-//   {type: "error", code, message?}              the page ends; the host closes
+//   {type: "render", seq?, tree, cells, messages, ...}  the page, from scratch
+//   {type: "patch", seq, id?, ops}                    an event's change, or a push
+//   {type: "problem", seq?, id?, problem, ops?}       the plugin's own refusal
+//   {type: "refused", id, code}                       refused before the plugin ran
+//   {type: "error", code, message?}                   the page ends; the host closes
+// Patches are numbered: each seq is one past the last, from the render's
+// (0 when it has none). A patch, or a problem with ops, whose seq is
+// missing, repeats or skips one means a change was lost: the page opens
+// again and the host renders it anew.
 // A close with 4401, 4403 or 4404 ends the page too. Any other close
 // opens the page again, and the host renders it anew, as long as it
 // takes. A host that refuses the upgrade (401, 403, 404) is a close the
@@ -62,6 +66,7 @@ export function socketFirst(opts: SocketFirstOptions): Transport {
 type Message = {
   type?: unknown;
   id?: unknown;
+  seq?: unknown;
   ops?: Op[];
   problem?: Value;
   code?: unknown;
@@ -76,6 +81,8 @@ class SocketFirst implements Connection {
   private done = false;
   // drawn: this socket brought the page's render, so events may go
   private drawn = false;
+  // seq: the last patch's number this socket brought
+  private seq = 0;
   private early = 0;
   private wait = firstWait;
   private retry: ReturnType<typeof setTimeout> | undefined;
@@ -119,12 +126,15 @@ class SocketFirst implements Connection {
     switch (m.type) {
       case "render":
         this.drawn = true;
+        this.seq = typeof m.seq === "number" ? m.seq : 0;
         this.sink.render(toRender(m as Record<string, unknown>));
         return;
       case "patch":
-        if (this.drawn) this.sink.answer({ type: "patch", ...id, ops: m.ops ?? [] });
+        if (this.drawn && this.next(m))
+          this.sink.answer({ type: "patch", ...id, ops: m.ops ?? [] });
         return;
       case "problem":
+        if (this.drawn && !this.next(m)) return;
         this.sink.answer({
           type: "problem",
           ...id,
@@ -139,6 +149,30 @@ class SocketFirst implements Connection {
         this.end(pageErrorCode(m.code), typeof m.message === "string" ? m.message : undefined);
         return;
     }
+  }
+
+  // next says whether m comes in order: a patch, a message with ops, or
+  // one with a seq carries the number one past the last. One that
+  // doesn't means a change was lost, so the page opens again, afresh.
+  private next(m: Message): boolean {
+    if (m.seq === undefined && m.type !== "patch" && !m.ops?.length) return true;
+    if (m.seq === this.seq + 1) {
+      this.seq = m.seq;
+      return true;
+    }
+    this.reopen();
+    return false;
+  }
+
+  // reopen drops this socket at once, so nothing more it brings reaches
+  // the page and no event goes on it, and opens the page again.
+  private reopen() {
+    const ws = this.ws;
+    this.ws = null;
+    this.drawn = false;
+    this.sink.lost(true);
+    ws?.close();
+    this.later();
   }
 
   private connect() {

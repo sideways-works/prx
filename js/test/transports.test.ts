@@ -21,6 +21,13 @@ const tree: Node = {
 
 const bump: Op[] = [{ op: "cell", id: "n", v: 1 }];
 
+// Misplaced is how a patch's seq says one was lost: it skips one, repeats
+// the last, or is missing.
+type Misplaced = "gap" | "repeat" | "missing";
+
+const numbered = (last: number, how: Misplaced) =>
+  how === "gap" ? { seq: last + 2 } : how === "repeat" ? { seq: last } : {};
+
 // FakeHost is a host of one wire, as the page's client meets it.
 type FakeHost = {
   open(): PageClient;
@@ -29,6 +36,10 @@ type FakeHost = {
   // events are the person's events the host got, on every socket
   events(): Record<string, unknown>[];
   patch(event: number | undefined, ops: Op[]): void;
+  // misplace sends a patch numbered as one was lost before it
+  misplace(event: number | undefined, ops: Op[], how: Misplaced): void;
+  // holds sets the cells the host renders the page with from now on
+  holds(cells: Record<string, unknown>): void;
   problem(event: number, text: Value): void;
   refuse(event: number): void;
   end(code: PageErrorCode): void;
@@ -58,6 +69,7 @@ const closeCodes: Partial<Record<PageErrorCode, number>> = {
 // order (seq) on the socket the token opens; it ends a page by close code.
 function requestFirstHost(): FakeHost {
   let seq = 1;
+  let cells: Record<string, unknown> = { n: 0 };
   let status = 200;
   let refused: PageErrorCode = "failed";
   vi.stubGlobal(
@@ -69,7 +81,7 @@ function requestFirstHost(): FakeHost {
         page: "open-1",
         seq: 1,
         tree,
-        cells: { n: 0 },
+        cells,
         messages: { add: "Add" },
       });
     }),
@@ -91,11 +103,23 @@ function requestFirstHost(): FakeHost {
     events: () =>
       FakeSocket.all.flatMap((s) => s.sent as Record<string, unknown>[]).filter((m) => m.key),
     patch: (event, ops) => last().push({ type: "patch", seq: ++seq, event, ops }),
+    misplace: (event, ops, how) =>
+      last().push({ type: "patch", ...numbered(seq, how), event, ops }),
+    holds: (c) => {
+      cells = c;
+    },
     problem: (event, text) => last().push({ type: "problem", seq: ++seq, event, ops: [], text }),
     refuse: (event) => last().push({ type: "refused", event, message: "no" }),
     end: (code) => last().close(closeCodes[code] ?? 1011),
     drop: () => last().close(1006),
-    back: () => last().open(),
+    // a page the host no longer holds (page "") it renders anew
+    back: () => {
+      const s = last();
+      s.open();
+      if ((s.sent[0] as { page?: string }).page !== "") return;
+      seq = 1;
+      s.push({ type: "render", page: "open-2", seq, tree, cells, messages: { add: "Add" } });
+    },
     refuseFirst: (why) => {
       status = 403;
       refused = why;
@@ -109,19 +133,25 @@ function requestFirstHost(): FakeHost {
   };
 }
 
-// socketFirstHost draws the page as its socket's first message, answers
-// events by id, and ends a page with an error message, then a close.
+// socketFirstHost draws the page as its socket's first message, numbers
+// its patches from the render's seq, answers events by id, and ends a page
+// with an error message, then a close.
 function socketFirstHost(
   probe = vi.fn(async (): Promise<PageErrorCode | undefined> => "gone"),
 ): FakeHost {
-  const render = () =>
+  let seq = 0;
+  let cells: Record<string, unknown> = { n: 0 };
+  const render = () => {
+    seq = 3;
     last().push({
       type: "render",
+      seq,
       tree,
-      cells: { n: 0 },
+      cells,
       messages: { add: "Add" },
       ui: { place: "frame" },
     });
+  };
   return {
     open: () =>
       new PageClient({
@@ -135,7 +165,22 @@ function socketFirstHost(
     },
     events: () => FakeSocket.all.flatMap((s) => s.sent as Record<string, unknown>[]),
     patch: (event, ops) =>
-      last().push({ type: "patch", ...(event !== undefined ? { id: event } : {}), ops }),
+      last().push({
+        type: "patch",
+        seq: ++seq,
+        ...(event !== undefined ? { id: event } : {}),
+        ops,
+      }),
+    misplace: (event, ops, how) =>
+      last().push({
+        type: "patch",
+        ...numbered(seq, how),
+        ...(event !== undefined ? { id: event } : {}),
+        ops,
+      }),
+    holds: (c) => {
+      cells = c;
+    },
     problem: (event, text) => last().push({ type: "problem", id: event, problem: text }),
     refuse: (event) =>
       last().push({ type: "refused", id: event, code: "forbidden", message: "No access." }),
@@ -281,6 +326,35 @@ describe.each(hosts)("%s", (_, make) => {
     expect(host.events().at(-1)).toMatchObject({ id, key: "root/add" });
     c.close();
   });
+
+  it.each(["gap", "repeat", "missing"] as const)(
+    "renders the page anew after a patch whose seq is a %s",
+    async (how) => {
+      const host = make();
+      const c = host.open();
+      await host.ready(c);
+      host.patch(undefined, bump);
+      expect(c.state.cells).toEqual({ n: 1 });
+      const id = c.press("root/add", "@click");
+      vi.useFakeTimers();
+      const before = last();
+      const sockets = FakeSocket.all.length;
+      host.holds({ n: 7 });
+      host.misplace(id, [{ op: "cell", id: "n", v: 2 }], how);
+      expect(c.state.cells).toEqual({ n: 1 });
+      expect(c.state.pressed).toEqual({});
+      expect(before.readyState).toBe(3);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(FakeSocket.all).toHaveLength(sockets + 1);
+      host.back();
+      expect(c.state).toMatchObject({ cells: { n: 7 }, stale: false });
+      expect(c.state.reconnecting).toBeFalsy();
+      expect(c.state.ended).toBeUndefined();
+      host.patch(undefined, [{ op: "cell", id: "n", v: 8 }]);
+      expect(c.state.cells).toEqual({ n: 8 });
+      c.close();
+    },
+  );
 
   it.each(["signed_out", "gone"] as const)(
     "ends as %s a page the host refuses before it opens",
@@ -458,6 +532,46 @@ describe("socketFirst", () => {
     c.close();
   });
 
+  it("counts from 0 after a render with no seq, and checks a problem's ops", async () => {
+    const c = new PageClient({
+      transport: socketFirst({ url: "/live", credentials: "cookie" }),
+      lang: "en",
+      again: 0,
+    });
+    last().open();
+    last().push({ type: "render", tree, cells: { n: 0 } });
+    last().push({ type: "patch", seq: 1, ops: bump });
+    expect(c.state.cells).toEqual({ n: 1 });
+    // the plugin's refusal with no ops needs no seq
+    last().push({ type: "problem", problem: { key: "full" } });
+    expect(c.state.notice).toEqual({ key: "full" });
+    expect(last().readyState).toBe(1);
+    // with ops, it does
+    last().push({ type: "problem", problem: { key: "full" }, ops: bump });
+    expect(last().readyState).toBe(3);
+    expect(c.state).toMatchObject({ stale: true, reconnecting: true });
+    c.close();
+  });
+
+  it("hears nothing more from a socket that lost a patch, and sends nothing on it", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    const lost = last();
+    // a real socket still brings what it had before it closes
+    lost.close = function (this: FakeSocket) {
+      this.readyState = 2;
+    };
+    host.misplace(undefined, bump, "gap");
+    expect(c.send("root/add", "@click")).toBeUndefined();
+    lost.push({ type: "patch", seq: 4, ops: bump });
+    lost.push({ type: "problem", problem: { key: "full" } });
+    expect(c.state.cells).toEqual({ n: 0 });
+    expect(c.state.notice).toBeUndefined();
+    expect(lost.sent).toEqual([]);
+    c.close();
+  });
+
   it("reads a probe's code it doesn't know as failed", async () => {
     const host = socketFirstHost(vi.fn(async () => "melted" as PageErrorCode));
     const c = host.open();
@@ -487,6 +601,21 @@ describe("requestFirst", () => {
     await host.ready(c);
     last().push({ type: "refused", event: c.press("root/add", "@click"), code: "melted" });
     expect(c.state.refused).toEqual({ code: "failed" });
+    c.close();
+  });
+
+  it("renders anew after a problem with ops and no seq", async () => {
+    const host = requestFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    vi.useFakeTimers();
+    last().push({ type: "problem", event: c.press("root/add", "@click"), ops: bump, message: "no" });
+    expect(c.state.cells).toEqual({ n: 0 });
+    expect(last().readyState).toBe(3);
+    await vi.advanceTimersByTimeAsync(600);
+    host.back();
+    expect(last().sent[0]).toMatchObject({ page: "" });
+    expect(c.state.cells).toEqual({ n: 0 });
     c.close();
   });
 

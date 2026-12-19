@@ -1,7 +1,8 @@
 // requestFirst, the default transport: the first render comes from a
 // request, then patches over a WebSocket whose first message is the
 // viewer's bearer token; with live updates off, messages go as plain
-// requests. Patches are numbered (seq): a gap renders the page anew. The
+// requests. Patches are numbered (seq): a gap, a repeat or a patch with
+// none renders the page anew. The
 // host's routes, under a page's address (base):
 //   GET  base?<props>&lang=<lang>  renders the page from scratch: Rendered
 //   POST base/events               a message as a request: Reply
@@ -112,21 +113,23 @@ class RequestFirst implements Connection {
 
   private render(r: Rendered) {
     this.id = r.page;
-    this.seq = r.seq;
+    this.seq = typeof r.seq === "number" ? r.seq : 0;
     this.live = r.live !== false;
     this.sink.render(toRender(r as unknown as Record<string, unknown>));
   }
 
-  // reply hands on the host's answer: a patch out of order means one was
-  // lost, so the page renders from scratch, and its ops apply in order.
+  // reply hands on the host's answer: a patch, or an answer with ops,
+  // carries the number one past the last; one out of order, or with none,
+  // means one was lost, so the page renders from scratch. Ops apply in
+  // order.
   private reply(r: Reply) {
     if (r.type === "data") {
       this.sink.answer(r);
       return;
     }
     let ops: Answer["ops"];
-    if (r.seq) {
-      if (r.seq !== this.seq + 1 || !this.id) {
+    if (r.seq !== undefined || r.type === "patch" || r.ops?.length) {
+      if (typeof r.seq !== "number" || r.seq !== this.seq + 1 || !this.id) {
         this.id = "";
         this.ws?.close();
         return;
