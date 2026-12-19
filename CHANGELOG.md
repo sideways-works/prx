@@ -3,7 +3,7 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
-## v0.4.1 (unreleased)
+## v0.4.1
 
 ### A field that takes Markdown
 
