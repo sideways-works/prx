@@ -597,6 +597,11 @@ adapter has none. Its README lists the routes the host serves for it: a
 page's first render, its events, and its socket. The rest of this section
 is what it does, for a host that writes its own.
 
+A field's `input` names its kind: text when empty, `number`, `multiline`,
+`markdown` or `search`. A host SHOULD draw a `markdown` field with its own
+markdown input, an editor with its preview, or else as a `multiline`
+field; either way the form sends the Markdown text as the field's value.
+
 A plugin's WebAssembly build runs in a worker with no network. The host
 loads it with Go's `wasm_exec.js` and:
 

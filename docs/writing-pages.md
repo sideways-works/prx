@@ -274,7 +274,7 @@ There is no raw HTML, no script and no style: only these.
 | link | `prx.Link(text, href)` | a path in the host, or an `https` address in a new tab |
 | button | `prx.Button(text, prx.OnClick(fn))`, `.Primary()`, `.Danger()` | a button |
 | form | `prx.Form(prx.OnSubmit(fn), children...)` | its controls' values by name, when sent |
-| field | `prx.Field(name, label)`, `.Number()`, `.Multiline()`, `.Required()`, `.WithHint(v)`, `.WithValue(v)` | a labelled input |
+| field | `prx.Field(name, label)`, `.Number()`, `.Multiline()`, `.Markdown()`, `.Required()`, `.WithHint(v)`, `.WithValue(v)` | a labelled input; `.Markdown()` draws the host's markdown input, an editor with its preview, and the form gets the Markdown text |
 | select | `prx.Select(name, label, prx.Choice(value, label)...)` | a labelled choice |
 | checkbox | `prx.Checkbox(name, label)` | a box; the form gets `"true"` or `"false"` |
 | submit | `prx.Submit(text)` | the button that sends its form |

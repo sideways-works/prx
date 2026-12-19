@@ -3,6 +3,21 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.4.1 (unreleased)
+
+### A field that takes Markdown
+
+- New: `Node.Markdown()` makes a field take Markdown, as `.Number()` and
+  `.Multiline()` set their kinds: the field's `input` is `markdown`, and
+  the host draws its markdown input there, an editor with its preview.
+  The form gets the Markdown source. A plugin that set
+  `Props.Input = "markdown"` by hand gets the same tree from the builder.
+- hosttest: the elements page has a Markdown field (`KeyMarkdownField`),
+  and a new check says it reaches the page as one, `input` and all. A host
+  that keeps only the props it knows fails it.
+- Nothing to change in hosts that pass a field's props on. The wire, the
+  browser client and `prx.Protocol` stay as they are.
+
 ## v0.4.0
 
 ### A page's transport

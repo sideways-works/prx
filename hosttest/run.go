@@ -137,6 +137,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("the plugin's refusal reaches the page", refusal(h))
 	t.Run("each page keeps its own state", ownState(h))
 	t.Run("every element reaches the page", everyElement(h))
+	t.Run("a Markdown field reaches the page as a markdown input", func(t *testing.T) { markdownField(h)(t) })
 	t.Run("a page gets the props it takes alone", props(h))
 	t.Run("new props draw the page anew", newProps(h))
 	t.Run("the module comes from the release alone", module(h))
@@ -305,12 +306,12 @@ func component(h Host) func(testing.TB) {
 	}
 }
 
-func open(t *testing.T, h Host, page string, as Viewer) Page {
-	t.Helper()
+func open(tb testing.TB, h Host, page string, as Viewer) Page {
+	tb.Helper()
 
-	p, ok := h.Open(t, page, as, nil)
+	p, ok := h.Open(tb, page, as, nil)
 	if !ok {
-		t.Fatalf("the host refused %s the page %s", as, page)
+		tb.Fatalf("the host refused %s the page %s", as, page)
 	}
 
 	return p
@@ -489,6 +490,22 @@ func everyElement(h Host) func(*testing.T) {
 
 		if !slices.Contains(prx.Types, tree.Type) {
 			t.Errorf("the page's root is %q", tree.Type)
+		}
+	}
+}
+
+// markdownField checks that a field the plugin asks Markdown in reaches the
+// page as one, for the host to draw its markdown input there.
+func markdownField(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		p := open(tb, h, PageElements, Reader)
+		n := Key(tb, p, KeyMarkdownField)
+
+		if n.Type != prx.TypeField || n.Props.Input != "markdown" || n.Props.Name != "notes" {
+			tb.Errorf("the Markdown field reaches the page as a %s named %q taking %q, want a field named \"notes\" taking \"markdown\"",
+				n.Type, n.Props.Name, n.Props.Input)
 		}
 	}
 }

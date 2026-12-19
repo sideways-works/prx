@@ -111,3 +111,43 @@ func TestBarsPassValidation(t *testing.T) {
 		t.Error("a bar linking to another host passed")
 	}
 }
+
+// Each kind of field goes on the wire as its input, which the host draws:
+// Markdown in its markdown input.
+func TestAFieldCarriesItsKind(t *testing.T) {
+	field := func() prx.Node { return prx.Field("body", prx.Plain("Body")) }
+	kinds := map[string]prx.Node{
+		"":          field(),
+		"number":    field().Number(),
+		"multiline": field().Multiline(),
+		"markdown":  field().Markdown().Required().WithValue(prx.Plain("# Notes")),
+		"search":    field().Search(),
+	}
+
+	for want, n := range kinds {
+		keyAll(&n, "root")
+
+		if err := prx.Validate(&n); err != nil {
+			t.Fatalf("a %q field: %v", want, err)
+		}
+
+		data, err := json.Marshal(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var wire struct {
+			P struct {
+				Input string `json:"input"`
+			} `json:"p"`
+		}
+
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+
+		if wire.P.Input != want {
+			t.Errorf("a %q field goes as %s", want, data)
+		}
+	}
+}

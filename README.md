@@ -153,6 +153,8 @@ The checks are:
 - the plugin's own refusal reaches the page;
 - each open page keeps its own state;
 - every element in `prx.Types` reaches the page unchanged;
+- a field that takes Markdown (`.Markdown()`) reaches the page as one,
+  for the host to draw its markdown input;
 - a page gets the props it takes and no other;
 - new props draw the page anew;
 - the module of the plugin's own elements comes from its release, and no

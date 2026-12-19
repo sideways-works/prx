@@ -89,6 +89,9 @@ const (
 	KeyBadProp = "bad-prop"
 	// KeyGood is the one that changes the page as it should.
 	KeyGood = "good"
+	// KeyMarkdownField is the elements page's field that takes Markdown
+	// ([prx.Node.Markdown]).
+	KeyMarkdownField = "markdown-field"
 )
 
 // CellChecked is the checked page's cell of how its next tree goes wrong;
