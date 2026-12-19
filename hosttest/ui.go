@@ -25,7 +25,7 @@ var BundleLanguages = []string{"de", "en"} //nolint:gochecknoglobals // a list t
 
 // bundlePaths are the bundle's files; ui/unlisted.js is a file of the
 // release the bundle doesn't list.
-var bundlePaths = []string{"ui/chunk.js", "ui/locales/de.json", "ui/locales/en.json", "ui/main.js", "ui/worker.js"} //nolint:gochecknoglobals // a list to read
+var bundlePaths = []string{"ui/bridge.js", "ui/chunk.js", "ui/locales/de.json", "ui/locales/en.json", "ui/main.js", "ui/worker.js"} //nolint:gochecknoglobals // a list to read
 
 // BundleFiles are the reference plugin's bundle, each path with the
 // SHA-256 of its bytes in lower-case hex.

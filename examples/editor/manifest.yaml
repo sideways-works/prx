@@ -28,5 +28,5 @@ ui:
       - {path: ui/locales/en.json, sha256: 4d94a3b50689090e8b847a0f41d43cd993e9b49e2b2649c8b8dff23e08737833}
       - {path: ui/locales/fr.json, sha256: 4a1a002a8651113cb41471edda765bdc5af1fba6f31e33fe86c03c42783d747c}
       - {path: ui/locales/he.json, sha256: 0b144dfa5047a40a5d6729d43165733a6704dfc4d1f2bd63e3e0ab0f1c6be1d4}
-      - {path: ui/main.js, sha256: ef7fbe0beddfffde280e090cd86b319a961e5659ec421d2d70ab6284fc0267a7}
+      - {path: ui/main.js, sha256: e6d1368454a533959c303c356e37db8cbfd08ee3c42fa90b397abc32e23c2af0}
       - {path: ui/worker.js, sha256: 1bf96d055cbe14f012f5c1e52c31c5bc9eced724cfe516e95b5e3c6489db2023}
