@@ -43,10 +43,12 @@ type Host interface {
 	// host serves nothing there.
 	UI(tb testing.TB, path string) (r Served, ok bool)
 	// Frame says how the host mounts the reference plugin's own UI in a
-	// page, the plugin installed as any other, with no trust granted.
+	// page, the plugin installed as any other, its own code approved and
+	// no trust granted.
 	Frame(tb testing.TB) Frame
-	// Component mounts the plugin's own element tag at the point its
-	// mount names (describe's ui.mounts[].element), for as, at a point
+	// Component mounts the plugin's own element tag, its code approved,
+	// at the point its mount names (describe's ui.mounts[].element), for
+	// as, at a point
 	// that knows props, and answers the props the host hands the element
 	// there: as its frame's context props and as its fields. The host
 	// passes the props the element declares and drops the others. It

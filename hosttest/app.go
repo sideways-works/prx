@@ -3,8 +3,9 @@
 // itself, in its own tests, to prove it hosts plugins as prx expects.
 //
 // The host installs the reference plugin as it installs any other, its
-// program being [Main] (often the test binary itself), grants [Read] to
-// both of the kit's viewers and [Write] to [Writer] alone, and answers
+// program being [Main] (often the test binary itself), approves its own
+// code in the browser and grants it no trust, grants [Read] to both of
+// the kit's viewers and [Write] to [Writer] alone, and answers
 // [Host]: it opens the plugin's pages and sends their events as a
 // browser would, and mounts its elements at its points, through the
 // host's own API. The kit names no roles: the

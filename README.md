@@ -131,7 +131,9 @@ func (c *Client) Get(ctx context.Context, key string) (string, error) {
 (`hosttest.App`, run as `hosttest.Main`) whose pages use every element
 and every kind of event. A host installs that plugin the way it installs
 any other, with the files of `hosttest.Release()` in its release and
-`hosttest.ManifestUI()` in its manifest. It
+`hosttest.ManifestUI()` in its manifest. It approves the plugin's own
+code in the browser and grants it no trust (`hosttest.Approvals` looks at
+the unapproved and trusted plugin on its own). It
 grants `conformance:read` to both of the kit's viewers and
 `conformance:write` to the writer alone. Then it implements
 `hosttest.Host` over its own API and calls `hosttest.Run`:
@@ -160,8 +162,8 @@ The checks are:
   CORS, the frame document at its root, and no file the bundle doesn't
   list;
 - the plugin's own UI runs framed, sandboxed with `allow-scripts` and
-  without `allow-same-origin`, on an origin other than the page's: no
-  admin trusts the reference plugin;
+  without `allow-same-origin`, on an origin other than the page's: its
+  code approved, no admin trusts the reference plugin;
 - the plugin's own element mounted at its point gets the props it
   declares and no other, and only a viewer with its access gets it;
 - host calls are answered as the viewer;
