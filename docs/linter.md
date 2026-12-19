@@ -76,3 +76,32 @@ func TestTheRules(t *testing.T) {
 	}
 }
 ```
+
+## The bundle scan
+
+`prx/lint/bundlescan` reads a plugin's own code for the browser and says
+which browser APIs it uses that reach past the frame a host draws it in:
+the network, storage, cookies, code made from strings, scripts loaded at
+run time, messages to other windows outside the bridge, and service
+workers. A host runs it at install over the files the bundle lists and the
+module describe names, and shows what it found to the admin who approves
+the code ([hosting](hosting.md), "What install and approval screens
+show"):
+
+```go
+paths := []string{module}
+for _, f := range bundle.Files {
+	paths = append(paths, f.Path)
+}
+
+advice, err := bundlescan.Scan(os.DirFS(release), paths)
+for _, k := range advice.Kinds() {
+	// show k, a code such as "network", in the admin's language
+}
+```
+
+It is advice, not a rule a build refuses: it reads tokens without running
+the code, so a name built from strings (`window["fe" + "tch"]`) or a
+global reached through an alias passes unseen, and a use it finds may be
+harmless in a frame that allows no connection. Run it on your own bundle
+to see what an admin will be shown.

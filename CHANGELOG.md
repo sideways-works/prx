@@ -3,6 +3,29 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.4.0 (unreleased)
+
+### The bundle scan
+
+- New: `prx/lint/bundlescan`, which reads a plugin's own code for the
+  browser (its bundle's scripts, its module) as tokens, without running
+  it, and says which browser APIs it uses: the network (fetch,
+  XMLHttpRequest, WebSocket, EventSource, sendBeacon, WebRTC,
+  WebTransport), storage (localStorage, sessionStorage, IndexedDB, the
+  Cache API), cookies, code from strings (eval, Function, a timer given a
+  string), dynamic imports (import(), importScripts), postMessage to
+  another window outside prx's bridge, and service workers.
+- `Scan(release, paths)` answers an `Advice`: per file and API its kind,
+  how many times, and the first places, each with a byte offset, a line
+  and an excerpt. Kinds are codes (`network`, `storage`, `cookies`,
+  `code-from-strings`, `dynamic-import`, `messages`, `service-worker`), so
+  a host words them in its reader's language. Comments, strings, template
+  text and regular expressions are not counted; the bridge's own hello to
+  the host is not counted, and `Advice.Bridge` says it is there.
+- It is advice for the admin who approves the code, shown at install,
+  never a gate: code can hide what it uses, so a clean scan proves
+  nothing. The package needs nothing beyond the standard library.
+
 ## v0.3.0
 
 ### The bridge
