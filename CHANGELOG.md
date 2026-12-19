@@ -5,6 +5,28 @@ version line.
 
 ## v0.3.1 (unreleased)
 
+### A framed element's frame shrinks
+
+- Fixed: `mountElement` told the host the frame's height from the root's
+  `scrollHeight`, which never falls below the frame's own height, so a
+  frame sized by the `height` emit grew but never shrank. It now measures
+  the document's own box (its body and margins), watches the body as well
+  as the root, and tells a height only when it changed.
+- Browser tests (`js/e2e/element.spec.ts`) mount an element framed with
+  `framedElements` and `mountElement`, and check that the frame follows it
+  down as well as up, in Chromium, Firefox and WebKit.
+
+Migrating a host:
+
+- Nothing changes: keep sizing the frame from the `height` emit
+  (`framedElements` does). A frame now shrinks when its element does.
+
+Migrating a plugin:
+
+- Nothing changes for a UI that calls `mountElement`. A UI that styles
+  `html` or `body` to the frame's full height (`height: 100%`) keeps the
+  frame at its height: size the content instead.
+
 ### The reference plugin's card shows in its frame
 
 - Fixed: the reference plugin's bundle entry (`hosttest`'s release,

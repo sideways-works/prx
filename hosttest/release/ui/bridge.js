@@ -200,8 +200,17 @@ async function mountElement(host, root = document.body) {
     });
   });
   root.append(el);
-  const tell = () => host.emit("height", Math.ceil(document.documentElement.scrollHeight));
-  new ResizeObserver(tell).observe(document.documentElement);
+  const html = document.documentElement;
+  let told = -1;
+  const tell = () => {
+    const h = Math.ceil(html.getBoundingClientRect().height);
+    if (h === told) return;
+    told = h;
+    host.emit("height", h);
+  };
+  const sizes = new ResizeObserver(tell);
+  sizes.observe(html);
+  sizes.observe(document.body);
   tell();
   return el;
 }
