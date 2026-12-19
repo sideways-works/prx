@@ -85,8 +85,9 @@ export function framedElements(opts: FramedOptions): FramedElements {
 // mountElement makes the element the frame's context names, sets its
 // props as properties, and sets on the same instance the props each new
 // context changes. Its prx-event events, whose detail is {name, value},
-// go to the page, and the document's height to the frame. It answers the
-// element, or undefined when the context names none.
+// go to the page, and the document's height to the frame, as it grows and
+// as it shrinks. It answers the element, or undefined when the context
+// names none.
 export async function mountElement(
   host: Host,
   root: HTMLElement = document.body,
@@ -114,8 +115,20 @@ export async function mountElement(
     if (d && typeof d.name === "string") void host.event(d.name, d.value).catch(() => {});
   });
   root.append(el);
-  const tell = () => host.emit("height", Math.ceil(document.documentElement.scrollHeight));
-  new ResizeObserver(tell).observe(document.documentElement);
+  // The height is the document's own box, its body and margins: the
+  // root's scrollHeight never falls below the frame's own height, so a
+  // frame sized by it could grow but never shrink.
+  const html = document.documentElement;
+  let told = -1;
+  const tell = () => {
+    const h = Math.ceil(html.getBoundingClientRect().height);
+    if (h === told) return;
+    told = h;
+    host.emit("height", h);
+  };
+  const sizes = new ResizeObserver(tell);
+  sizes.observe(html);
+  sizes.observe(document.body);
   tell();
   return el;
 }
