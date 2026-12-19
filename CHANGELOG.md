@@ -3,7 +3,7 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
-## v0.3.1 (unreleased)
+## v0.3.1
 
 ### A framed element's frame shrinks
 
