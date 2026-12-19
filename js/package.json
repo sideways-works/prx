@@ -1,6 +1,6 @@
 {
   "name": "@sideways-works/prx",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "prx's browser client: the page socket, the tree and its patches, the WebAssembly worker, a renderer that draws through an adapter, and the bridge between a plugin's own UI and its host",
   "license": "Apache-2.0",
   "repository": {
