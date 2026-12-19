@@ -227,15 +227,21 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
 - Every other call is the host's own: its records, its API, its actions.
   A host publishes a client package for them (see the README). A host
   MUST answer a call it doesn't offer with an error, at once.
-- **Rounds.** The plugin holds nothing between calls, so it reads in
-  rounds: `prx.Context.Host` answers `prx.ErrPending` for a call not
-  answered yet, and the answer, `{"host": [...]}`, asks for every call the
-  round made. The host answers them and calls again with `host_answers`.
-  A host MUST answer up to eight rounds of one call and fail the call
-  after the eighth.
-- A host MUST make each distinct host call once per `ui` call and answer
-  its repeats in later rounds from what it kept, so a round never reads
-  twice and every round sees the same answer.
+- **Over the connection.** A page's call (`ui`, `read`, `notify`,
+  `source`) asks while it runs: each ask is a `host` frame holding one
+  `prx.HostCall`, and the host answers it with a frame of `host_answers`
+  before the plugin goes on.
+- **Rounds.** A plugin's own handler (`plugin.Handle`: a route, a
+  receive) holds nothing between rounds: it answers `{"host": [...]}`, the
+  calls the round needs (`prx.Context.Host` answers `prx.ErrPending` for
+  one not answered yet), and the runtime asks them in one `host` frame.
+  The host answers them, and the handler runs again with
+  `host_answers`. A host MUST answer up to eight rounds of one call and
+  fail the call after the eighth.
+- A host MUST make each distinct host call once per call it started (a
+  `ui` call with all its asks and rounds) and answer its repeats from what
+  it kept, so a call never reads twice and every ask sees the same
+  answer. A host MAY bound how many host calls one call makes.
 - `prx.Call.At` is the call's time, the same in every round.
 
 ## Writes and scopes
@@ -767,8 +773,9 @@ mounted at a file view's point; its README says what a host does for it.
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
-(an optional interface of `hosttest`) is skipped, naming the MUST it
-covers and the method; a host that conforms answers them all.
+(an optional part of `hosttest`: `Approvals`, `Pins`, `Session`) is
+skipped, naming the MUST it covers and the method; a host that conforms
+answers them all.
 
 These MUSTs are out of the kit's reach, so each host's own tests and
 review keep them:
