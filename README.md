@@ -161,9 +161,31 @@ The checks are:
   list;
 - the plugin's own UI runs framed, sandboxed with `allow-scripts` and
   without `allow-same-origin`, on an origin other than the page's: no
-  admin trusts the reference plugin.
+  admin trusts the reference plugin;
 - the plugin's own element mounted at its point gets the props it
-  declares and no other, and only a viewer with its access gets it.
+  declares and no other, and only a viewer with its access gets it;
+- host calls are answered as the viewer;
+- an event whose element or action isn't on the page as last drawn is
+  refused as `invalid` before the plugin sees it;
+- a refusal names its code (`prx.PageCode`), and the plugin's own refusal
+  carries its words and no code;
+- a tree that fails the host's checks (a link to a script's address, an
+  element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
+  and the page goes on.
+
+Three checks need an optional part of the host, and are skipped, saying
+so, when the host doesn't answer it:
+
+- `hosttest.Approvals`: own code draws a placeholder naming the plugin
+  until an admin approves it, and the bundle stays framed, inside a
+  border naming the plugin, when the plugin is trusted;
+- `hosttest.Pins`: an event after the pin was removed ends the page as
+  `gone`;
+- `hosttest.Session`, on a page: an event after the viewer signed out
+  ends the page as `signed_out`.
+
+[Hosting](docs/hosting.md) is the contract these check, and lists what
+no kit can check.
 
 `hosttest`'s own test runs the kit against the smallest host there is, so
 a failure in your host points at your host.

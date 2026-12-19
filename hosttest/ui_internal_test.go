@@ -172,3 +172,52 @@ func TestTheComponentCheckFailsAHostThatPassesTooMuch(t *testing.T) {
 		}
 	}
 }
+
+// approvingHost approves a plugin's own code as a host should; its fields
+// make it do otherwise.
+type approvingHost struct {
+	uiHost
+
+	loadsUnapproved, trustsInPage, unlabelled bool
+}
+
+func (h approvingHost) Unapproved(testing.TB) Frame {
+	if h.loadsUnapproved {
+		f := h.Frame(nil)
+		f.Label = Name
+
+		return f
+	}
+
+	return Frame{PageOrigin: pageOrigin, Placeholder: true, Label: Name}
+}
+
+func (h approvingHost) Trusted(testing.TB) Frame {
+	f := h.Frame(nil)
+	if h.trustsInPage {
+		f = Frame{PageOrigin: pageOrigin, InPage: true}
+	}
+
+	if !h.unlabelled {
+		f.Label = "Plugin " + Name
+	}
+
+	return f
+}
+
+// A host that loads own code before approval, mounts a trusted plugin's
+// bundle in its page, or draws no plugin's name on the frame fails the
+// kit.
+func TestTheApprovalCheckFailsAHostThatTrustsABundle(t *testing.T) {
+	approvals(approvingHost{})(t)
+
+	for name, h := range map[string]approvingHost{
+		"loads unapproved code":    {loadsUnapproved: true},
+		"mounts a trusted bundle":  {trustsInPage: true},
+		"labels no plugin's frame": {unlabelled: true},
+	} {
+		if !fails(approvals(h)) {
+			t.Errorf("the kit passes a host that %s", name)
+		}
+	}
+}

@@ -30,7 +30,7 @@ const KeyUI = "ui"
 //
 // A plugin with a bundle runs its own code in the browser: a host mounts
 // its UI in a sandboxed frame on an origin of its own, never in its pages,
-// unless an admin trusts the plugin ([Trust]).
+// trusted or not ([Trust.Place]).
 type UI struct {
 	Bundle *Bundle
 }
@@ -303,10 +303,11 @@ func regular(release fs.FS, p string) error {
 	return nil
 }
 
-// Trust is whether a host may mount a plugin's own UI in its pages: the
-// operator allows trust install-wide (Allowed), and an admin trusts this
-// plugin, after a confirmation that says it then runs as the viewer
-// (Plugin). Without both, the UI runs framed.
+// Trust is whether a host may mount a plugin's own module in its pages:
+// the operator allows trust install-wide (Allowed), and an admin trusts
+// this plugin, after a confirmation that says it then runs as the viewer
+// (Plugin). Without both, the module runs framed. A plugin's bundle and
+// its elements run framed whatever the trust.
 type Trust struct {
 	Allowed bool
 	Plugin  bool
@@ -322,16 +323,31 @@ const (
 	// host through the bridge alone.
 	InFrame Placement = "frame"
 	// InPage is the host's own page, as the viewer: a trusted plugin's
-	// alone.
+	// module alone.
 	InPage Placement = "page"
 )
 
-// Place is where the host mounts a plugin's own UI: the UI of ui.bundle,
-// and every element the plugin's describe names (ui.elements, ui.module).
-// It is framed unless the operator allows trust and an admin trusts the
-// plugin.
-func (t Trust) Place() Placement {
-	if t.Allowed && t.Plugin {
+// Own is a kind of a plugin's own code in the browser.
+type Own string
+
+// The kinds of own code.
+const (
+	// OwnBundle is the UI of ui.bundle.
+	OwnBundle Own = "bundle"
+	// OwnElement is an element the plugin's describe names in ui.elements,
+	// in a page (prx.Element) or at a mount point.
+	OwnElement Own = "element"
+	// OwnModule is the module of custom elements describe names as
+	// ui.module (prx.Embed).
+	OwnModule Own = "module"
+)
+
+// Place is where the host mounts a plugin's own code of kind own: a
+// bundle and an element always framed, a module framed unless the
+// operator allows trust and an admin trusts the plugin. Trust is a tier a
+// host may leave out; one that does frames every kind.
+func (t Trust) Place(own Own) Placement {
+	if own == OwnModule && t.Allowed && t.Plugin {
 		return InPage
 	}
 

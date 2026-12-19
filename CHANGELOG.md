@@ -3,6 +3,38 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.4.0 (unreleased)
+
+### The contract's checks
+
+- New: `prx.PageCode` and its five codes (`CodeSignedOut`,
+  `CodeForbidden`, `CodeGone`, `CodeInvalid`, `CodeFailed`), the same over
+  every transport, and `prx.MaxTreeBytes` (1 MiB), the largest tree a host
+  keeps as JSON.
+- Breaking: `plugmanifest.Trust.Place` takes the kind of own code
+  (`OwnBundle`, `OwnElement`, `OwnModule`). A bundle and an element are
+  always framed; only a module runs in the page, and only when the
+  operator allows trust and an admin trusts the plugin.
+- `hosttest`: `Outcome.Code` is the code the host sent; `Frame` gains
+  `Placeholder` and `Label`. New checks: host calls answered as the
+  viewer (the `asks` page), an event off the page refused as `invalid`,
+  refusals naming their code, trees the host's checks refuse not kept
+  (the `checked` page). Optional parts, each skipped with a note when a
+  host doesn't answer it: `Approvals` (a placeholder before approval, a
+  trusted bundle still framed, the plugin's name on the border), `Pins`
+  (a removed pin ends the page as `gone`) and `Session` (a signed-out
+  viewer's page ends as `signed_out`).
+
+Migrating a host:
+
+- Call `trust.Place(plugmanifest.OwnModule)` where you placed a module,
+  and frame bundles and elements always.
+- Set `Outcome.Code` from what your page's socket says, and refuse an
+  event whose element or action isn't on the page as `invalid`, before the
+  access check.
+- Check a tree's size against `prx.MaxTreeBytes` before you keep it.
+- Answer `Approvals`, `Pins` and `Session` where you can.
+
 ## v0.3.0
 
 ### The bridge

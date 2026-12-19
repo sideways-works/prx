@@ -84,12 +84,16 @@ type Served struct {
 
 // Frame is how the host mounts a plugin's own UI in one of its pages: the
 // page's origin, whether the UI runs in the page itself, and else the
-// frame's sandbox attribute and address.
+// frame's sandbox attribute and address. Placeholder says the host draws a
+// placeholder and loads none of the plugin's code; Label is the name the
+// host draws on the frame's border, or on the placeholder.
 type Frame struct {
-	PageOrigin string
-	InPage     bool
-	Sandbox    string
-	Src        string
+	PageOrigin  string
+	InPage      bool
+	Sandbox     string
+	Src         string
+	Placeholder bool
+	Label       string
 }
 
 // typeJS is a script's media type.
@@ -194,40 +198,76 @@ func servedAsUI(tb testing.TB, what string, r Served) {
 func framed(h Host) func(testing.TB) {
 	return func(tb testing.TB) {
 		tb.Helper()
+		inFrame(tb, h.Frame(tb))
+	}
+}
 
-		f := h.Frame(tb)
+// approvals checks a host that approves own code: nothing of it loads
+// before approval, a placeholder names the plugin, and once approved and
+// trusted the bundle still runs framed, inside a border naming the plugin.
+func approvals(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
 
-		if f.InPage {
-			tb.Fatalf("the host mounts the plugin's own UI in its page: it runs framed unless an admin trusts the plugin")
+		a, ok := h.(Approvals)
+		if !ok {
+			skip(tb, "own code draws a placeholder until approved, and a bundle stays framed when trusted", "Approvals (Unapproved, Trusted)")
 		}
 
-		tokens := strings.Fields(f.Sandbox)
-		if !slices.Contains(tokens, "allow-scripts") {
-			tb.Errorf("the frame's sandbox is %q: it needs allow-scripts", f.Sandbox)
+		u := a.Unapproved(tb)
+		if !u.Placeholder || u.InPage || u.Src != "" {
+			tb.Errorf("before approval the host mounts %+v: want a placeholder and none of the plugin's code", u)
 		}
 
-		for _, bad := range []string{"allow-same-origin", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-popups-to-escape-sandbox", "allow-forms", "allow-modals"} {
-			if slices.Contains(tokens, bad) {
-				tb.Errorf("the frame's sandbox holds %s", bad)
-			}
+		if !strings.Contains(u.Label, Name) {
+			tb.Errorf("the placeholder is labelled %q: want the plugin's name, %s", u.Label, Name)
 		}
 
-		u, err := url.Parse(f.Src)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-			tb.Fatalf("the frame's address is %q", f.Src)
-		}
+		f := a.Trusted(tb)
+		inFrame(tb, f)
 
-		if o := u.Scheme + "://" + u.Host; o == f.PageOrigin {
-			tb.Errorf("the frame's origin is the page's, %s: the UI runs on an origin of its own", o)
+		if !strings.Contains(f.Label, Name) {
+			tb.Errorf("the frame's border is labelled %q: want the plugin's name, %s", f.Label, Name)
 		}
+	}
+}
 
-		if !slices.Contains(strings.Split(u.Path, "/"), BundleDigest()) {
-			tb.Errorf("the frame's address %q isn't under the bundle's digest", f.Src)
-		}
+// inFrame checks a plugin's UI runs framed: sandboxed with allow-scripts
+// alone, on an origin of its own under the bundle's digest, naming the
+// page's origin as its host.
+func inFrame(tb testing.TB, f Frame) {
+	tb.Helper()
 
-		if got := frag(u.Fragment, "prx-host"); got != f.PageOrigin {
-			tb.Errorf("the frame's address names the host %q, want the page's origin %s", got, f.PageOrigin)
+	if f.InPage {
+		tb.Fatalf("the host mounts the plugin's own UI in its page: a bundle runs framed, trusted or not")
+	}
+
+	tokens := strings.Fields(f.Sandbox)
+	if !slices.Contains(tokens, "allow-scripts") {
+		tb.Errorf("the frame's sandbox is %q: it needs allow-scripts", f.Sandbox)
+	}
+
+	for _, bad := range []string{"allow-same-origin", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-popups-to-escape-sandbox", "allow-forms", "allow-modals"} {
+		if slices.Contains(tokens, bad) {
+			tb.Errorf("the frame's sandbox holds %s", bad)
 		}
+	}
+
+	u, err := url.Parse(f.Src)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		tb.Fatalf("the frame's address is %q", f.Src)
+	}
+
+	if o := u.Scheme + "://" + u.Host; o == f.PageOrigin {
+		tb.Errorf("the frame's origin is the page's, %s: the UI runs on an origin of its own", o)
+	}
+
+	if !slices.Contains(strings.Split(u.Path, "/"), BundleDigest()) {
+		tb.Errorf("the frame's address %q isn't under the bundle's digest", f.Src)
+	}
+
+	if got := frag(u.Fragment, "prx-host"); got != f.PageOrigin {
+		tb.Errorf("the frame's address names the host %q, want the page's origin %s", got, f.PageOrigin)
 	}
 }
 
