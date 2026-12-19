@@ -49,6 +49,20 @@ Migrating a host:
   `hosttest.ManifestUI()` needs nothing else; a host that pinned the
   bundle's digest or file list in a test takes the new ones.
 
+### The editor example fills its frame
+
+- The editor example's browser tests check that the editor takes its
+  frame's whole width and the frame the editor's whole height, at 390px
+  and at 1280px, in each engine. They pass without a change to the
+  example. An editor that looked half its frame's width and height in a
+  headless Chromium screenshot at a device scale of 2 measured its
+  frame's full size inside the frame, and drew full width in Firefox.
+
+Migrating a host:
+
+- Nothing changes. To check a framed element's size, measure it inside
+  the frame (`getBoundingClientRect`), not from a screenshot alone.
+
 ## v0.3.0
 
 ### The bridge
