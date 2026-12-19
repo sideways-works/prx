@@ -146,7 +146,8 @@ type Props struct {
 	// Value is a control's value, the chosen tab, whether a dialog is
 	// open or a table's or a list's page (from 1).
 	Value *Value `json:"value,omitempty"`
-	// Input is a field's kind: text (the default), number or multiline.
+	// Input is a field's kind: text (the default), number, multiline,
+	// markdown or search.
 	Input string `json:"input,omitempty"`
 	// Required marks a control a form can't be sent without.
 	Required bool `json:"required,omitempty"`
@@ -404,9 +405,12 @@ func (n Node) WithHint(v Value) Node {
 	return n
 }
 
-// Number makes a field take a number; Multiline, several lines.
+// Number makes a field take a number; Multiline, several lines; Markdown,
+// Markdown text, in the host's markdown input (an editor with its preview),
+// the form getting the Markdown source.
 func (n Node) Number() Node    { return n.input("number") }
 func (n Node) Multiline() Node { return n.input("multiline") }
+func (n Node) Markdown() Node  { return n.input("markdown") }
 
 func (n Node) input(kind string) Node {
 	n.Props.Input = kind

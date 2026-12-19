@@ -24,6 +24,7 @@ func elements(c *prx.Ctx) prx.Node {
 		),
 		prx.Form(prx.OnSubmit(func(prx.Values) {}),
 			prx.Field("name", p("Name")),
+			prx.Field("notes", p("Notes")).Markdown().Keyed(KeyMarkdownField),
 			prx.Select("kind", p("Kind"), prx.Option{Value: "a", Label: p("A")}),
 			prx.Checkbox("ok", p("OK")),
 			prx.Radios("how", p("How"), "a", prx.Option{Value: "a", Label: p("A")}),
