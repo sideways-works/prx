@@ -9,8 +9,9 @@
 //                                  {token, page, lang, props}; then
 //                                  messages one way and Rendered or Reply
 //                                  the other
-// A close with 4401, 4403 or 4404, or a first request answered 401, 403
-// or 404, ends the page.
+// A close with 4401, 4403 or 4404, or an error message on the socket,
+// ends the page; a first request that fails marks it failed, and the
+// socket says why.
 import {
   type Answer,
   type Connection,
@@ -35,15 +36,8 @@ export type RequestFirstOptions = {
 
 // requestFirst reaches a page at base, with the viewer's token.
 export function requestFirst(opts: RequestFirstOptions): Transport {
-  return { moves: true, open: (sink, at) => new RequestFirst(opts, sink, at) };
+  return { moves: true, worker: true, open: (sink, at) => new RequestFirst(opts, sink, at) };
 }
-
-// The first request's statuses that end the page.
-const statuses: Record<number, PageErrorCode> = {
-  401: "signed_out",
-  403: "forbidden",
-  404: "gone",
-};
 
 class RequestFirst implements Connection {
   private id = "";
@@ -193,11 +187,6 @@ class RequestFirst implements Connection {
     try {
       const r = await fetch(`${this.opts.base}?${q}`, { headers: this.headers() });
       if (this.done) return;
-      const ended = statuses[r.status];
-      if (ended) {
-        this.end(ended);
-        return;
-      }
       if (!r.ok) throw new Error(String(r.status));
       this.render((await r.json()) as Rendered);
     } catch {

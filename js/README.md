@@ -86,9 +86,8 @@ ends the page. It carries events alone: new props open the page again at
 the address `url` makes of them, and no worker takes the page over.
 
 Both end a page the same way: `state.ended` is a `PageError`, `{code}`,
-whether the host closed with 4401, 4403 or 4404, answered the first
-request 401, 403 or 404, sent `{type: "error", code}`, or refused the
-upgrade (`probe`). The codes are `signed_out`, `forbidden`, `gone`,
+whether the host closed with 4401, 4403 or 4404, sent `{type: "error",
+code}`, or refused the upgrade (`probe`). The codes are `signed_out`, `forbidden`, `gone`,
 `invalid` and `failed` (any other); show them in the reader's language.
 `state.refused` is the code of a refused event when the host gave one,
 `state.reconnecting` says the page renders anew once its connection is
@@ -97,7 +96,8 @@ back, and `state.extra` holds the render's fields prx doesn't read.
 A host with another handshake writes its own `Transport`: `open(sink,
 {props, lang})` answers a `Connection` (`send`, `close`) and tells the
 `sink` each `render`, `answer` (with the `event` it answers), `lost`
-connection and `end`.
+connection and `end`; `moves` says new props move the open page, and
+`worker` that it carries a worker's cells and reads.
 
 ## The bridge
 

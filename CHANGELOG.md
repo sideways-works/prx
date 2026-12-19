@@ -33,9 +33,9 @@ version line.
   `PageError` is `{code, message?}` and `PageErrorCode` one of
   `signed_out`, `forbidden`, `gone`, `invalid` and `failed`; a code a host
   sends that prx doesn't know is `failed`, and `message` is the host's
-  own words, for a log. Close codes 4401, 4403 and 4404, a first request
-  answered 401, 403 or 404, `{type: "error", code}` and a refused upgrade
-  all end the page as one: `state.ended`, with `state.failed` set.
+  own words, for a log. Close codes 4401, 4403 and 4404, `{type:
+  "error", code}` and a refused upgrade all end the page as one:
+  `state.ended`, with `state.failed` set.
 - New `PageState` fields, all optional: `ended`; `refused`, the code of
   the last refused event when the host gave one; `reconnecting`, the page
   renders anew once its connection is back; `extra`, the last render's
@@ -45,11 +45,12 @@ version line.
   the worker; without it no worker takes the page over). `base` is
   required only without a `transport`.
 - `Transport`, `Connection` and `Sink` are exported for a host with
-  another handshake, with `pageErrorCode` and `closeError`.
-- Changed for requestFirst: a first request answered 401, 403 or 404 now
-  ends the page at once (`state.ended`), where the client used to open
-  the socket anyway and wait for its close code; an `{type: "error",
-  code}` on its socket ends the page too.
+  another handshake, with `pageErrorCode` and `closeError`. A transport
+  says whether it `moves` a page to new props and whether it carries a
+  `worker`'s cells and reads; without that, no worker takes a page over
+  even when the render names a build.
+- requestFirst also ends the page on an `{type: "error", code}` message
+  on its socket; nothing else about its flow changes.
 - The page's wire is unchanged: `prx.Protocol` stays 3.
 - Tests: `js/test/transports.test.ts` runs the same checks against a fake
   host of each wire (first render, an event and its patch, a push, the
@@ -61,26 +62,25 @@ Migrating a host:
 - A host that speaks requestFirst needs nothing: `new PageClient({base,
   token, page, props, lang})` works as before. To show why a page ended,
   read `state.ended?.code` rather than `failed` alone.
-- A host whose page socket is opened with cookies and draws first, such
-  as sideproject's `GET /api/v1/plugins/{plugin}/pages/{page}/live`,
-  drops its own client:
+- A host whose page socket is opened with cookies and draws first, and
+  which wrote its own client for it, drops that client:
 
   ```ts
   const client = new PageClient({
     transport: socketFirst({
-      url: ({ lang }) => address({ plugin, page, place, lang }),
+      url: ({ lang }) => pageSocketAddress(plugin, page, place, lang),
       credentials: "cookie",
-      probe: async () => ((await fetchViewer()) ? "gone" : "signed_out"),
+      probe: async () => ((await signedIn()) ? "gone" : "signed_out"),
     }),
     lang,
   });
   mount(el, client, { lang, elements, adapter });
   ```
 
-  Then read `state.extra?.ui` for the render's `ui`, `state.ended?.code`
-  and `state.refused?.code` for the codes (`PageErrorCode`, the same five
-  words), and `state.reconnecting` as before. A new place is a new
-  client, or `setProps`, which opens the page again. Two behaviours
+  Then read the render's own fields (such as where the plugin's UI is
+  served) in `state.extra`, the codes in `state.ended?.code` and
+  `state.refused?.code`, and `state.reconnecting`. A new place is a new
+  client, or `setProps`, which opens the page again. Two behaviours may
   differ from such a client: an event sent after a dropped connection
   waits for the new socket's render (`send` answers undefined until
   then), and a push that is a `patch` clears `notice` and `refused`, as

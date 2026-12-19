@@ -407,6 +407,7 @@ export class PageClient {
     const page = this.opts.page;
     if (
       !opts ||
+      !this.transport.worker ||
       page === undefined ||
       !r.wasm ||
       !r.env ||

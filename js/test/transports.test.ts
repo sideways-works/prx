@@ -7,7 +7,8 @@ import { requestFirst } from "../src/requestfirst.js";
 import { socketFirst } from "../src/socketfirst.js";
 import type { PageErrorCode } from "../src/transport.js";
 import type { Node, Op, Value } from "../src/wire.js";
-import { FakeSocket, tick } from "./fakes.js";
+import { forgetWorkers } from "../src/worker.js";
+import { FakeSocket, FakeWorker, fakeFetch, tick } from "./fakes.js";
 
 const tree: Node = {
   k: "root",
@@ -52,17 +53,13 @@ const closeCodes: Partial<Record<PageErrorCode, number>> = {
   forbidden: 4403,
   gone: 4404,
 };
-const statuses: Partial<Record<PageErrorCode, number>> = {
-  signed_out: 401,
-  forbidden: 403,
-  gone: 404,
-};
 
 // requestFirstHost answers the first render by request, then patches in
 // order (seq) on the socket the token opens; it ends a page by close code.
 function requestFirstHost(): FakeHost {
   let seq = 1;
   let status = 200;
+  let refused: PageErrorCode = "failed";
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -100,11 +97,14 @@ function requestFirstHost(): FakeHost {
     drop: () => last().close(1006),
     back: () => last().open(),
     refuseFirst: (why) => {
-      status = statuses[why] ?? 500;
+      status = 403;
+      refused = why;
     },
-    opened: async () => {
-      await tick();
-      await tick();
+    // the first request fails; the socket's close says why
+    opened: async (c) => {
+      await vi.waitFor(() => expect(c.state.failed && FakeSocket.all.length).toBeTruthy());
+      expect(c.state.ended).toBeUndefined();
+      last().close(closeCodes[refused] ?? 1011);
     },
   };
 }
@@ -163,7 +163,9 @@ function socketFirstHost(probe = vi.fn(async (): Promise<PageErrorCode> => "gone
 }
 
 beforeEach(() => {
+  forgetWorkers();
   FakeSocket.all = [];
+  FakeWorker.all = [];
   vi.stubGlobal("WebSocket", FakeSocket);
 });
 
@@ -377,6 +379,33 @@ describe("socketFirst", () => {
     next.push({ type: "render", tree, cells: { n: 7 } });
     expect(c.state).toMatchObject({ going: false, stale: false, cells: { n: 7 } });
     c.close();
+  });
+
+  it("lets no worker take the page over, as it carries no reads", async () => {
+    const { f, calls } = fakeFetch({
+      "/b/": () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
+    });
+    vi.stubGlobal("fetch", f);
+    vi.stubGlobal("Worker", FakeWorker);
+    FakeWorker.onPost = (w, m) => {
+      if (m.module) w.answer({ ready: true });
+      else if (typeof m.call === "string") w.answer({ id: m.id, out: JSON.stringify({ tree }) });
+    };
+    const c = new PageClient({
+      transport: socketFirst({ url: "/live", credentials: "cookie" }),
+      page: "p",
+      lang: "en",
+      again: 0,
+      worker: { script: "/prx-worker.js" },
+    });
+    last().open();
+    last().push({ type: "render", tree, cells: {}, wasm: "/b/p.wasm", env: {} });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(calls).toEqual([]);
+    expect(FakeWorker.all).toEqual([]);
+    expect(c.state.local).toBe(false);
+    c.close();
+    FakeWorker.onPost = () => {};
   });
 
   it("ends as failed when it has no probe", async () => {

@@ -49,7 +49,7 @@ export type SocketFirstOptions = {
 
 // socketFirst reaches a page over a socket the browser's cookies open.
 export function socketFirst(opts: SocketFirstOptions): Transport {
-  return { moves: false, open: (sink, at) => new SocketFirst(opts, sink, at) };
+  return { moves: false, worker: false, open: (sink, at) => new SocketFirst(opts, sink, at) };
 }
 
 type Message = {

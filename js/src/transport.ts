@@ -92,8 +92,11 @@ export type Connection = {
 
 // Transport opens a page's connections. moves: new props move the open
 // page; otherwise the page opens again, on a new connection, at them.
+// worker: it carries a worker's cells and reads, so the plugin's worker
+// may take the page over.
 export type Transport = {
   readonly moves: boolean;
+  readonly worker: boolean;
   open(sink: Sink, at: Opening): Connection;
 };
 
