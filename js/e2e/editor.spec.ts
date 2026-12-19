@@ -277,3 +277,28 @@ test("the bundle's chunks and its worker load under the frame policy", async ({ 
   expect(heading).toBe("700");
   await clean(page);
 });
+
+// The editor takes its frame's whole width, on a phone as on a desktop,
+// and the frame its whole height: nothing of the frame is left empty and
+// nothing of the editor is cut off.
+for (const width of [390, 1280]) {
+  test(`the editor fills its frame at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const f = editor(page);
+    const frame = await page.locator("iframe").evaluate((el) => el.getBoundingClientRect());
+    await expect.poll(() => f.evaluate(() => innerWidth)).toBe(Math.round(frame.width));
+    const inside = await f.evaluate(() => {
+      const el = document.querySelector("prx-editor-file") as HTMLElement;
+      const cm = el.shadowRoot?.querySelector(".cm-editor") as HTMLElement;
+      return {
+        frame: { width: innerWidth, height: innerHeight },
+        element: el.getBoundingClientRect().width,
+        editor: cm.getBoundingClientRect().width,
+        content: Math.ceil(document.documentElement.getBoundingClientRect().height),
+      };
+    });
+    expect(inside.element).toBe(inside.frame.width);
+    expect(inside.editor).toBe(inside.frame.width);
+    expect(Math.abs(inside.content - inside.frame.height)).toBeLessThanOrEqual(1);
+  });
+}
