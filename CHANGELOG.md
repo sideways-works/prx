@@ -97,7 +97,29 @@ Migrating a host:
   requestFirst's does.
 - A host with another handshake implements `Transport` and passes it.
 
-## v0.3.1 (unreleased)
+## v0.3.1
+
+### A framed element's frame shrinks
+
+- Fixed: `mountElement` told the host the frame's height from the root's
+  `scrollHeight`, which never falls below the frame's own height, so a
+  frame sized by the `height` emit grew but never shrank. It now measures
+  the document's own box (its body and margins), watches the body as well
+  as the root, and tells a height only when it changed.
+- Browser tests (`js/e2e/element.spec.ts`) mount an element framed with
+  `framedElements` and `mountElement`, and check that the frame follows it
+  down as well as up, in Chromium, Firefox and WebKit.
+
+Migrating a host:
+
+- Nothing changes: keep sizing the frame from the `height` emit
+  (`framedElements` does). A frame now shrinks when its element does.
+
+Migrating a plugin:
+
+- Nothing changes for a UI that calls `mountElement`. A UI that styles
+  `html` or `body` to the frame's full height (`height: 100%`) keeps the
+  frame at its height: size the content instead.
 
 ### The reference plugin's card shows in its frame
 
@@ -120,6 +142,20 @@ Migrating a host:
   changes. A host that installs it from `hosttest.Release()` and
   `hosttest.ManifestUI()` needs nothing else; a host that pinned the
   bundle's digest or file list in a test takes the new ones.
+
+### The editor example fills its frame
+
+- The editor example's browser tests check that the editor takes its
+  frame's whole width and the frame the editor's whole height, at 390px
+  and at 1280px, in each engine. They pass without a change to the
+  example. An editor that looked half its frame's width and height in a
+  headless Chromium screenshot at a device scale of 2 measured its
+  frame's full size inside the frame, and drew full width in Firefox.
+
+Migrating a host:
+
+- Nothing changes. To check a framed element's size, measure it inside
+  the frame (`getBoundingClientRect`), not from a screenshot alone.
 
 ## v0.3.0
 
