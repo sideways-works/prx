@@ -3,7 +3,8 @@
 // policy, nosniff, and CORS for the opaque origin's module loads). The
 // UI's origin also serves the editor example's bundle as a host does once
 // it installed the plugin: under its digest, the files its manifest lists
-// alone, each of its listed SHA-256, and the frame document at its root.
+// alone, each of its listed SHA-256, and the frame document at its root;
+// and the reference plugin's bundle under /reference/.
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import http from "node:http";
@@ -81,6 +82,29 @@ function bundled(path) {
   return { type: types[extname(m[2])], body };
 }
 
+const release = join(root, "../hosttest/release");
+
+// reference answers a path under /reference/: the reference plugin's
+// bundle (hosttest's release, ui/), and at the root its frame document.
+function reference(path) {
+  const m = /^\/reference\/(.*)$/.exec(path);
+  if (!m) return undefined;
+  if (m[1] === "")
+    return {
+      type: "text/html",
+      body: Buffer.from(
+        '<!doctype html><html><head><meta charset="utf-8"><script type="module" src="ui/main.js"></script></head><body></body></html>\n',
+      ),
+    };
+  const p = normalize(decodeURIComponent(m[1]));
+  if (!p.startsWith("ui/")) return undefined;
+  try {
+    return { type: types[extname(p)], body: readFileSync(join(release, p)) };
+  } catch {
+    return undefined;
+  }
+}
+
 function serve(port, headers, own = () => undefined) {
   return http
     .createServer((req, res) => {
@@ -110,5 +134,5 @@ serve(
     "access-control-allow-origin": "*",
     "cache-control": "public, max-age=31536000, immutable",
   },
-  bundled,
+  (path) => bundled(path) ?? reference(path),
 );

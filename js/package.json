@@ -38,12 +38,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check . && biome check --vcs-enabled=false ../examples/editor/src ../examples/editor/build.mjs ../examples/editor/package.json && tsc --noEmit -p tsconfig.json",
     "format": "biome check --write .",
+    "reference": "node scripts/reference.mjs",
     "test:browser": "npm run -s build && npm run -s example && playwright test",
     "example": "cd ../examples/editor && npm ci --no-audit --no-fund && npm run -s check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.63.0",
+    "esbuild": "0.28.2",
     "happy-dom": "^21.0.4",
     "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
