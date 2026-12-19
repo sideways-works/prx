@@ -170,10 +170,13 @@ keeps with every call.
   idle process first). It closes the connection and gives the process two
   seconds before it kills it.
 - A process that ends on its own fails its calls in flight; the next call
-  starts another. A host MUST back off restarts: a process that failed to
-  start, or ended within ten seconds of starting, delays the next start by
-  one second, doubling to one minute, until one stays up for a minute.
-  Calls during a delay fail with `failed` at once.
+  starts another. A host MUST back off exponentially and MUST NOT start a
+  process again in a loop: each start after a process that failed to
+  start, or ended soon after it started, waits longer than the last, up to
+  a bound, until one stays up. plugkit's `plugin.Served` is the reference.
+  A host SHOULD use its numbers: a process that ended within a second of
+  its start delays the next start by 100 ms, doubling with each such end
+  in a row up to 5 s, and a call waits out the delay within its deadline.
 - Every start and stop MUST be in the host's log with why.
 - A host MAY keep a spare process per pin, started for no caller, that a
   caller's first call takes; a spare serves one caller set and is never
@@ -307,9 +310,10 @@ and the host logs which check refused it.
 - A page asks to be rendered again from its state (`{"again": true}`)
   every four minutes, which reads anew and refreshes signed links. A host
   MUST answer it with a `ui` call from the cells it holds.
-- Patches carry a `seq`, one past the last the page got. A client that
-  sees a gap, a closed connection, or a host that doesn't hold its page
-  MUST render the page from scratch. A host asked about a page it doesn't
+- Every patch MUST carry a `seq`, one past the last the page got, over
+  every transport, socket-first included. A client that sees a gap, a
+  closed connection, or a host that doesn't hold its page MUST render the
+  page from scratch. A host asked about a page it doesn't
   hold MUST render it from scratch for that viewer, never answer from
   another viewer's page.
 - One call that changes a page runs at a time per page; the next waits.
@@ -357,9 +361,10 @@ same names for the same points:
 - Every call to an interceptor MUST have a deadline. An interceptor that
   can't be asked, or doesn't answer in time, refuses: a policy is never
   passed by because it was down.
-- An install admin's own requests MUST NOT be sent to `request`
-  interceptors, so a broken interceptor can't lock out the people who can
-  remove it.
+- Requests to the host's own endpoints that manage plugins (disabling or
+  uninstalling one, changing its approvals) MUST NOT be sent to
+  `request` interceptors, so a broken interceptor can't keep anyone from
+  removing it. Every other request is asked, an admin's included.
 - Every refusal MUST be recorded with the plugin and its reason (see
   "Audit"). A host MAY keep an answer for up to 15 seconds.
 - `seal` MUST be told of each run once, however soon the host forgets the
@@ -471,8 +476,8 @@ its trust; and, for a refused event or write, which check refused it.
   answer its own frame's window alone, from origin `"null"` when the frame
   is sandboxed.
 - The frame's policy MUST allow it no connection but its own UI origin
-  (`connect-src`), which serves the bundle's files and holds no session;
-  it reaches the host through the bridge alone.
+  (`connect-src`), which a host keeps as "The plugin's UI origin" says; it
+  reaches the host through the bridge alone.
 
 ## Page error codes
 
@@ -493,7 +498,8 @@ codes, the same over every transport:
   it sends some, are for a log.
 - A request-first host closes a page's socket with 4401 (`signed_out`),
   4403 (`forbidden`) or 4404 (`gone`); a socket-first host sends
-  `{"type": "error", "code": …}` and then closes. The plugin's own
+  `{"type": "error", "code": …}` and then closes. Either carries `seq`
+  on its patches (see "Page lifetime"). The plugin's own
   refusal is not an error: it carries the plugin's words.
 
 ## What install and approval screens show
@@ -606,14 +612,31 @@ module) MUST be:
 
 - sandboxed with `allow-scripts` alone: no `allow-same-origin`, no top
   navigation, no forms, no modals, no popups that escape it;
-- on an origin other than the host's, which holds no cookie and no
-  session and sets none;
+- on the plugin's UI origin (below), never the host's;
 - under `prx.FramePolicyFor(<that origin>, <the host's origins>)`, with no
   inline script or style: the code styles itself with constructed style
   sheets or the CSSOM;
 - holding no token, reaching the host through the bridge alone;
 - drawn inside the host's border with the plugin's name (see "Two axes of
   trust").
+
+## The plugin's UI origin
+
+The frame reaches its own UI origin (`connect-src`) and nothing else, so
+that origin MUST be safe to reach. A host MUST keep it so:
+
+- one origin per plugin pin, never shared with another plugin, another
+  pin of the same plugin, the host or anything else;
+- it serves only the pinned bundle's listed files and module, each from
+  the verified release's bytes, by checksum, and the frame document;
+- `GET` and `HEAD` alone: every other method is refused (405), and
+  nothing on it changes state;
+- no cookies, no credentials: it sets no cookie and reads none, answers no
+  `Access-Control-Allow-Credentials`, and takes no `Authorization`;
+- no redirects: a path it doesn't serve answers 404, never a 3xx;
+- no plugin routes and no proxying: a plugin's routes are on the host's
+  own origin, reached through the bridge alone, and the UI origin forwards
+  nothing anywhere.
 
 ## Embedded elements
 
@@ -632,7 +655,8 @@ The host:
   plugin whose module fails it is refused at install. Pass the unpacked
   release as an `fs.ReadLinkFS`, such as `os.DirFS`: on another file
   system the check can't see links.
-- MUST serve that one file, and no other file of the release, as
+- MUST serve that one file, on the plugin's UI origin, and no other file
+  of the release, as
   `text/javascript` with `X-Content-Type-Options: nosniff`, from the
   pinned release's bytes, never from describe or the plugin's process.
   The module is one bundled file: its imports are not served.
@@ -682,13 +706,11 @@ At install the host MUST:
 
 The host MUST serve the bundle:
 
-- under a path of its digest (`bundle.Digest()`), such as
-  `https://<digest>.plugins.example.com/` or
-  `https://plugins.example.com/<digest>/`. A new release is a new path,
-  so every answer is `Cache-Control: public, max-age=31536000, immutable`;
-- on an origin of its own, never the host's: a host name of its own, as
-  above, or a sandbox host. The UI's origin holds no cookie and no
-  session, and sets none;
+- on the plugin's UI origin (see "The plugin's UI origin"), under an
+  address of its digest (`bundle.Digest()`), such as
+  `https://<digest>.plugins.example.com/`. A new release is a new
+  address, so every answer is `Cache-Control: public, max-age=31536000,
+  immutable`;
 - the listed files alone, from the verified release's bytes, each with the
   type of its extension and `X-Content-Type-Options: nosniff`. Every other
   path answers 404, the release's other files included;
@@ -774,7 +796,8 @@ mounted at a file view's point; its README says what a host does for it.
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
-(an optional part of `hosttest`: `Approvals`, `Pins`, `Session`) is
+(an optional part of `hosttest`: `Approvals`, `Pins`, `Session`,
+`UIRequests`) is
 skipped, naming the MUST it covers and the method; a host that conforms
 answers them all. The host approves the reference plugin's own code and
 grants it no trust; `Approvals` looks at the unapproved and the trusted
@@ -795,6 +818,7 @@ review keep them:
   unreviewed code: they are the process's environment and the host's
   logs;
 - egress and private addresses: the network around the process;
+- one UI origin per pin, never shared: the kit installs one pin;
 - builds: the host's background work;
 - writes and scopes: every write call is the host's own, so the kit can't
   name one;
