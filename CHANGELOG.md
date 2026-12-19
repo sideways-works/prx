@@ -3,6 +3,24 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.3.1 (unreleased)
+
+### The editor example fills its frame
+
+- The editor example's browser tests check that the editor takes its
+  frame's whole width and the frame the editor's whole height, at 390px
+  and at 1280px, in each engine. They pass without a change to the
+  example: an editor that looked half its frame's width in Chromium at a
+  device scale of 2 was a screenshot of a frame on another site, painted
+  at half its size, not the editor's layout.
+
+Migrating a host:
+
+- Nothing changes. To check a framed element's size, measure it in the
+  frame (`getBoundingClientRect`) rather than from a screenshot: Chromium
+  may paint a frame on another site at the wrong scale in a headless
+  screenshot.
+
 ## v0.3.0
 
 ### The bridge
