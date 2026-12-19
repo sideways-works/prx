@@ -1,8 +1,108 @@
 # Hosting plugins
 
 A host is any product that runs prx plugins and draws their pages. prx
-leaves the look, the access model and the data to the host. The host
-keeps the contract below, and the conformance kit (`hosttest`) checks it.
+leaves the look, the access model and the data to the host. This document
+is the contract every host keeps, so a plugin behaves the same in each:
+what it may do, what a viewer and an admin see, and what is refused.
+
+The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as
+in RFC 2119 and RFC 8174 when they are in capitals. A host that keeps every
+MUST conforms. The conformance kit (`hosttest`) checks each MUST a test can
+observe through the host's own API; "Conformance" at the end lists the
+ones it can't, and why.
+
+The words used below:
+
+- the **viewer**: the person, or the person's agent, whose browser or
+  client shows a page;
+- an **admin**: someone the host lets install plugins and approve what
+  they ask for;
+- the **operator**: whoever runs the host's install, with switches no
+  admin reaches through the host's UI or API;
+- the **pin**: the plugin's code as the host fetched and verified it;
+- a plugin's **own code in the browser**: a UI bundle (`ui.bundle`), its
+  own elements (`prx.Element`, `ui.elements`) or a module of custom
+  elements (`ui.module`). A plugin with none of these draws only through
+  the host's renderer.
+
+## Two axes of trust
+
+A plugin is trusted, or not, on two axes that don't depend on each other:
+where its process runs, and what its code may do in the browser.
+
+### The process: sandboxed by default
+
+- A host MUST run every plugin's process in a sandbox: no network of its
+  own (see "Egress"), no file of the host's but its program, its socket
+  and its approved secrets, an environment made afresh, and the host's
+  user without privileges.
+- A host MAY offer **danger mode**: one plugin's process run without the
+  sandbox, as a plain child process of the host. When it does:
+  - it MUST be an explicit toggle on one installed plugin, set by an
+    admin of the whole install, never a default and never a switch for
+    every plugin at once;
+  - turning it on MUST name the plugin and its pin again (the name typed)
+    and say in plain words what the process can then reach;
+  - it MUST hold for that pin alone: an upgrade, another checksum or the
+    same name from another source runs sandboxed, and the host records
+    why it turned danger mode off;
+  - the operator MUST have a switch, out of every admin's reach, that
+    turns danger mode off for the whole install; with it off, every
+    process runs sandboxed at the host's next look and the toggle is
+    refused, saying the operator turned it off;
+  - every change, an admin's, an upgrade's or the operator's, MUST be
+    recorded with who, when, which pin and why (see "Audit").
+- A process in danger mode still gets its secrets and host calls exactly
+  as a sandboxed one does, and its pin is still checked before it starts.
+
+### The browser: described pages are trusted, own code is framed
+
+- A plugin with no own code in the browser has **trusted UI**. Its pages
+  are trees the host's own renderer draws, so they MUST show at once, with
+  no approval step for the UI. Its process is still sandboxed by default,
+  and its egress, secrets and write scopes still need an admin's approval
+  at install.
+- A plugin with own code in the browser MUST NOT draw anything of its own
+  until an admin approves that code. Until then the host MUST show a
+  placeholder in its place, naming the plugin and saying its UI waits for
+  approval. The described parts of its pages draw as any described page.
+- Approval lets the code draw its own pixels inside a box. Approved, the
+  host MUST mount it in a frame (see "A plugin's own UI: the frame"),
+  inside a border the host draws with the plugin's name, so a viewer
+  always tells the plugin's pixels from the host's.
+- `ui.bundle` and `prx.Element` MUST always be framed, approved or not, on
+  every host.
+- `ui.module` is framed by default too. A host MAY offer one more tier on
+  top of approval, **trust**, which mounts a `ui.module`'s elements in the
+  host's own page, running as each viewer. The tier is OPTIONAL for hosts.
+  A host that offers it:
+  - MUST require both an operator's switch that allows trust install-wide
+    and an admin's toggle for the one plugin (`plugmanifest.Trust`);
+  - MUST ask for trust as a step of its own after approval, with a
+    confirmation that says the plugin's code then runs as each viewer,
+    with their access;
+  - MUST record each trust and each withdrawal (see "Audit").
+
+  `trust.Place(kind)` says where to mount each kind of own code:
+  `InFrame` for `plugmanifest.OwnBundle` and `plugmanifest.OwnElement`
+  always, and for `plugmanifest.OwnModule` unless both switches hold.
+
+## Pins
+
+- A plugin MUST be pinned to exact bytes: a commit, a zip, or a release,
+  each with its SHA-256 (a release's files, or its `SHA256SUMS`, by
+  checksum).
+- A host MUST fetch the plugin by that checksum and refuse bytes that
+  don't match it. A tag, a branch or "latest" alone is never a pin.
+- The install MUST record the pin: where it came from, the version, the
+  commit when there is one, and the checksums.
+- A host MUST read the pin again for every page event (see "Event
+  order"). A pin removed or replaced ends every open page of the old one
+  with `gone`.
+- An upgrade is a new pin: it asks again for whatever the old pin's
+  approvals don't cover (see "Writes and scopes", "Secrets", "Egress"),
+  and its own code in the browser needs approval again when its bundle's
+  digest or module changed.
 
 ## Describe
 
@@ -10,12 +110,13 @@ keeps the contract below, and the conformance kit (`hosttest`) checks it.
 object to it (`prx.Described`):
 
 - `protocol`: the contract's version, `prx.Protocol`; 2 from v0.2.0, 3
-  from v0.3.0, where pages may hold the plugin's own elements. A `ui`
-  without one is an older prx's, whose pages declare no props; one above
-  the host's `prx.Protocol` is a newer prx's, whose contract the host
-  doesn't know. The host refuses both;
+  from v0.3.0, where pages may hold the plugin's own elements. A host
+  MUST refuse a `ui` without one (an older prx's, whose pages declare no
+  props) and one above its own `prx.Protocol` (a newer prx's, whose
+  contract it doesn't know);
 - `pages`: each page's name, the access that opens it, the actions its
-  elements send with the access each needs, and the props it takes;
+  elements send with the access each needs, the actions that write
+  (`writes`), and the props it takes;
 - `mounts`: where pages, and the plugin's own elements, ask to appear
   (`nav`, a panel, a tab), the host deciding which places it has, each
   with the props it passes the page or element. A page's mount names it
@@ -27,15 +128,16 @@ object to it (`prx.Described`):
   path of their script inside the plugin's release;
 - `bundle`, when the plugin ships its own UI: the bundle's `entry` and the
   `languages` it ships words in (`plugin.Bundle`). The manifest's
-  `ui.bundle` lists the files.
+  `ui.bundle` lists the files;
 - `elements`, the plugin's own elements its bundle defines: each one's
   `tag`, the `props` and `events` it takes and sends, and the `access` a
   viewer needs for the host to mount it at a point.
 
-A plugin declares its own accesses in its manifest (`permissions`, read
-by `plugmanifest`). The host maps them onto its roles.
+A host MUST run describe on the verified pin, sandboxed, and keep its
+answer with the install. A plugin declares its own accesses in its
+manifest (`permissions`, read by `plugmanifest`); see "Roles".
 
-## Running the plugin
+## The process
 
 The host starts `<program> serve <socket>` and listens on the socket. Each
 line is a JSON `prx.Frame`. The host starts a call (`call`, with the
@@ -43,22 +145,39 @@ call's name and its `prx.Call`) and the plugin answers it (`out`, a
 `prx.Answer`, or `error`). Many calls share one connection, told apart by
 their `id`.
 
-The calls are:
-
 | Call | When | What it carries |
 |---|---|---|
-| `ui` | a first render, an event, new props | the page, the caller, the language, the cells and data the host keeps, the event |
+| `ui` | a first render, an event, new props, `again` | the page, the caller, the language, the cells and data the host keeps, the event |
 | `read` | the browser's worker lacks a read, or `ui.shows` | the read and its arguments |
 | `notify` | an effect mounts, or a watched source changed | the effect and the changes |
 | `source` | a page with a server run is open | the server run to join, for as long as the page is open |
 
-The host keeps each open page's cells (`State`), the reads it rendered
-from (`Data`, `DataErrors`) and its tree. It sends them back with every
-call, so the plugin keeps nothing between calls. An answer carries the
-new state and tree. `prx.Diff` and `prx.Apply` turn two trees into a
-patch and back. Before the host keeps a tree it checks it with
-`prx.Validate`: known elements only, links to the host's own paths or to
-`https`, values that are keys, cells or plain scalars.
+The plugin keeps nothing of a page between calls: the host sends what it
+keeps with every call.
+
+### Served processes
+
+- A serving process serves one pin, and callers whose approved secrets
+  are the same: a host MUST NOT let a process that holds one space's
+  secret values serve a caller of another (key the processes by the
+  secrets' digests, never by their values).
+- A host MUST give every call a deadline. A call past it fails, and the
+  host MUST kill the process it ran in; its other calls in flight fail
+  too.
+- A host SHOULD stop a process that served no call for five minutes, and
+  MUST stop it when its pin changes or goes, when its danger mode or
+  secrets change, and when memory runs short (the least recently used
+  idle process first). It closes the connection and gives the process two
+  seconds before it kills it.
+- A process that ends on its own fails its calls in flight; the next call
+  starts another. A host MUST back off restarts: a process that failed to
+  start, or ended within ten seconds of starting, delays the next start by
+  one second, doubling to one minute, until one stays up for a minute.
+  Calls during a delay fail with `failed` at once.
+- Every start and stop MUST be in the host's log with why.
+- A host MAY keep a spare process per pin, started for no caller, that a
+  caller's first call takes; a spare serves one caller set and is never
+  handed back to the pool.
 
 ## Page context (props)
 
@@ -67,15 +186,15 @@ host passes in every call's `props` and in the worker's `env.props`. A
 page declares the props it takes (`PageDef.Takes`), and describe lists
 them on the page and on each of its mounts (`props`).
 
-- The host passes a page the props it declares and drops every other.
-  The runtime refuses a `ui`, `notify`, `source` or `read` call that
-  carries a prop its page doesn't take (`prx.ErrProp`), and so does the
-  browser's worker on `start` and `props`.
+- A host MUST pass a page the props it declares and drop every other. The
+  runtime refuses a `ui`, `notify`, `source` or `read` call that carries a
+  prop its page doesn't take (`prx.ErrProp`), and so does the browser's
+  worker on `start` and `props`.
 - A declared prop the point doesn't know is left out, and the page reads
   it as empty.
-- When the address changes (another build, another pull request), the
-  host sends the new props: a `ui` call with no state on the server, or a
-  `props` op in the worker. The page draws anew from them.
+- When the address changes (another record), the host MUST send the new
+  props: a `ui` call with no state on the server, or a `props` op in the
+  worker. The page draws anew from them.
 
 The convention: a prop's name is lower snake case and names a record in
 the host's own words, its readable name first and its id after with
@@ -92,32 +211,310 @@ its own plugin docs and maps its slots onto them; prx keeps no list.
 
 While it answers a call, the plugin's server code may ask the host for
 things. Each ask is a `prx.HostCall`, and the host answers each with a
-`prx.HostAnswer`. Every host answers two calls:
+`prx.HostAnswer`.
 
-- `page.require` (`prx.HostRequire`): does the viewer hold the access in
-  `key`? Answer `true` or `false`.
-- `page.cells` (`prx.HostCells`): a server run's new cells, in `body`.
-  Keep them and push them to the page.
+- A host MUST make every host call as the viewer, with the viewer in its
+  own request context, so its own permission checks apply exactly as to
+  the viewer's own request. It MUST NOT hand the plugin a token, a cookie
+  or any credential: `prx.Caller` names who is viewing and their role, for
+  words and nothing else. A call made with nobody viewing (a server run,
+  an interceptor) acts as the plugin itself (see "Writes and scopes").
+- Every host MUST answer two calls:
+  - `page.require` (`prx.HostRequire`): does the viewer hold the access in
+    `key`? Answer `true` or `false`.
+  - `page.cells` (`prx.HostCells`): a server run's new cells, in `body`.
+    Keep them and push them to the page.
+- Every other call is the host's own: its records, its API, its actions.
+  A host publishes a client package for them (see the README). A host
+  MUST answer a call it doesn't offer with an error, at once.
+- **Rounds.** The plugin holds nothing between calls, so it reads in
+  rounds: `prx.Context.Host` answers `prx.ErrPending` for a call not
+  answered yet, and the answer, `{"host": [...]}`, asks for every call the
+  round made. The host answers them and calls again with `host_answers`.
+  A host MUST answer up to eight rounds of one call and fail the call
+  after the eighth.
+- A host MUST make each distinct host call once per `ui` call and answer
+  its repeats in later rounds from what it kept, so a round never reads
+  twice and every round sees the same answer.
+- `prx.Call.At` is the call's time, the same in every round.
 
-Every other call is the host's own: its records, its API, its actions.
-A host publishes a client package for them (see the README). A call the
-host doesn't offer is answered with an error, at once.
+## Writes and scopes
 
-A call whose answer is `{"host": [...]}` asks for several host calls in
-one round. The host answers them and calls again with `host_answers`, up
-to eight rounds.
+- A render only reads. A host MUST refuse a host call that writes when it
+  comes from a render, a `read`, a `notify` or anything other than an
+  event's action that its page lists in `writes` (describe checks that
+  `writes` names declared actions). The refusal reaches the plugin as the
+  call's error; the plugin's runtime refuses such writes on its own side
+  too.
+- Beyond its own records, a plugin writes the host's data only with
+  **scopes** its manifest asks for, each with why (the manifest's
+  `writes`, typed by plugkit's manifest types, and listed in describe). A
+  host MUST:
+  - name the scope of every write its host calls and API make, from a
+    catalog it publishes, and refuse to start with a write that names
+    none;
+  - have an admin approve or refuse each scope at install, keeping who,
+    when and why on the install record, and refuse every write of a scope
+    not approved;
+  - on an upgrade, ask only for scopes never decided, and drop scopes the
+    new pin no longer asks for;
+  - check the scope against the install record read anew for every write,
+    then make the write through its own API's path as the viewer, so its
+    own access checks, interceptors and audit hold. A write from a page
+    is never more than the viewer may do; `prx.Requires` gates the viewer,
+    a scope gates the plugin.
+- With nobody viewing (a server run), a write acts as the plugin itself
+  in the space its process serves, holding only the operations of its
+  approved scopes there and never the install's.
+- Code from an unreviewed change, such as a plugin or a check pinned by a
+  proposed change, MUST NOT hold a credential or a secret that writes. No
+  plugin process holds a host credential at all: every write is a host
+  call the host checks.
 
-## Access
+## Tree checks
 
-The host checks:
+Before a host keeps a tree it MUST check it, and refuse an answer whose
+tree fails, keeping the page as it was:
 
-- a page's access before it opens the page;
-- the access an element's action needs (`Props.Server[action]`) before
-  the event reaches the plugin, refusing it otherwise;
-- `page.require` when the plugin's server code asks.
+- `prx.Validate`: the fixed vocabulary (`prx.Types`) only, every element
+  with a key of its own, unique in the tree, links only to the host's own
+  paths or to `https`, values that are keys, cells or plain scalars, and
+  the bounds on depth and count;
+- `described.CheckTree(tree)`: every plugin's own element is declared and
+  set only with the props it declares;
+- size: the tree is at most `prx.MaxTreeBytes` (1 MiB) as JSON;
+- words: every key the tree names is in the words the plugin shipped (its
+  locale files, sent with the first render). A host MUST resolve a key in
+  the plugin's words alone, never in its own.
 
-The plugin never sees a token. `prx.Caller` names who is viewing and their
-role, for words and nothing else.
+A refused tree is the plugin's failure: the event's answer is `failed`
+and the host logs which check refused it.
+
+## Page lifetime
+
+- A host MUST keep each open page's cells (`State`), the reads it
+  rendered from (`Data`, `DataErrors`) and its tree in its own memory
+  alone, never in a store another node or a later process reads. It
+  sends them back with every call.
+- A host MUST drop a page 30 seconds after its last connection closed,
+  and a page rendered but never connected 30 seconds after its render.
+- A page asks to be rendered again from its state (`{"again": true}`)
+  every four minutes, which reads anew and refreshes signed links. A host
+  MUST answer it with a `ui` call from the cells it holds.
+- Patches carry a `seq`, one past the last the page got. A client that
+  sees a gap, a closed connection, or a host that doesn't hold its page
+  MUST render the page from scratch. A host asked about a page it doesn't
+  hold MUST render it from scratch for that viewer, never answer from
+  another viewer's page.
+- One call that changes a page runs at a time per page; the next waits.
+- A host MUST stop a closed page's server runs and drop its watches.
+
+## Event order
+
+For every event a page sends, a host MUST, in this order, before the
+plugin's `ui` call runs:
+
+1. read the viewer's session, the pin and the page's access anew: a
+   session gone ends the page with `signed_out`, a pin gone with `gone`,
+   an access lost with `forbidden`, and the connection closes;
+2. check the event's element is on the page as last rendered (its full
+   key) and sends that action (`Props.On`), refusing it with `invalid`
+   otherwise;
+3. check the viewer holds the access the action needs (`Props.Server`,
+   else the page's), refusing it with `forbidden` otherwise;
+4. ask the `request` interceptors (see "Interceptors") about the event as
+   `EVENT <plugin>/<page>/<action>`, refusing it with `forbidden` and
+   their reason when one refuses.
+
+Only then does the plugin run the event. A refusal says why, is logged,
+and leaves the page's cells as they were. The plugin's own refusal
+(`prx.Refuse`) reaches the page with the plugin's words (`problem`).
+
+## Interceptors
+
+An interceptor is a plugin the host asks at a fixed point, as a call with
+a deadline, whose answer may refuse what is about to happen. Hosts use the
+same names for the same points:
+
+| Point | When | A refusal |
+|---|---|---|
+| `request` | a signed-in caller's API request or page event, after the host's own access check | refuses the request (`forbidden`, with the reason) |
+| `admission` | before a worker or node takes a queued piece of work | holds the work back |
+| `expansion` | before a run of work is expanded into its parts | ends the run, naming the plugin and its reason |
+| `seal` | after a run of work ended and was recorded | nothing: it is told, once |
+
+- A host that has such a point MUST use that name for it. A host without
+  the point doesn't offer it, and a plugin asking for it is told so at
+  install.
+- describe lists the points a plugin intercepts; an admin approves them at
+  install.
+- Every call to an interceptor MUST have a deadline. An interceptor that
+  can't be asked, or doesn't answer in time, refuses: a policy is never
+  passed by because it was down.
+- An install admin's own requests MUST NOT be sent to `request`
+  interceptors, so a broken interceptor can't lock out the people who can
+  remove it.
+- Every refusal MUST be recorded with the plugin and its reason (see
+  "Audit"). A host MAY keep an answer for up to 15 seconds.
+- `seal` MUST be told of each run once, however soon the host forgets the
+  run: the host records the call to make in the same transaction as the
+  seal.
+
+## Secrets
+
+- A plugin's manifest declares the secrets it needs, each with why and
+  whether it **writes** (can change anything outside), in plugkit's
+  manifest types. An admin MUST approve each by name at install; a name
+  not declared, or not approved, is never looked up.
+- A host MUST hand the approved secrets to the process as files alone,
+  one per secret, read-only, in the directory `PRX_SECRETS` names (or
+  under `/run/prx/secrets` when it is unset); `plugin.Secrets` reads them
+  in server code alone. A secret MUST NOT go into an environment
+  variable, an argument, a URL, describe, a page, a tree or a log.
+- A secret that writes MUST NOT reach code from an unreviewed change.
+- A host MUST mask every secret value it handed a process in everything
+  it logs or shows of that process (its output, its errors, its answers
+  when logged): the value as it is, trimmed of surrounding white space,
+  and in standard and URL-safe base64, padded or not. plugkit's `redact`
+  does this.
+- Resolving a secret, and failing to, is audited without the value.
+
+## Egress
+
+- A sandboxed process MUST have no network of its own. It reaches the
+  approved hosts alone, through a proxy the host runs (`CONNECT
+  host:port`) on a socket bound into the sandbox, which refuses the rest
+  and says why.
+- A manifest names hosts only (plugkit's manifest types): a name or
+  `*.domain`, with a port where it isn't 443, never an address, which no
+  reader of a manifest can tell apart. An admin approves them at install,
+  and MAY approve more: another name, or a private address (below).
+- A process in danger mode is offered the proxy, and nothing keeps it to
+  it: an admin turning danger mode on is told so.
+
+## Private addresses
+
+An admin MAY approve a private address for a plugin, with its port. A
+host MUST:
+
+- take only an address in a private range, 10.0.0.0/8, 172.16.0.0/12,
+  192.168.0.0/16 or fc00::/7, in canonical form, with a port;
+- refuse, saying why, a public, loopback, link-local, unspecified or
+  multicast address, a cloud's metadata address (169.254.169.254,
+  fd00:ec2::254), an address without a port, with a zone, or written as
+  IPv4 in IPv6;
+- keep each address on the approval with who approved it and when, and
+  audit each as an approval of its own, surviving later approvals by that
+  record;
+- let the process reach that address on that port alone, refusing its
+  other ports.
+
+## Builds
+
+- A host MUST build a plugin that needs building (its WebAssembly for the
+  browser, a native program from source) once per install and pin, as
+  background work, never inside a request. Each node then fetches the
+  build by its checksum and refuses bytes that don't match.
+- The build MUST run `prx/lint`'s rules and refuse what they find.
+- A build that needs private modules fetches them with a secret an admin
+  approved for the install's builds. The host MUST NOT require them
+  vendored into the plugin's source, and MUST NOT keep them where another
+  install reads them.
+
+## Audit and "why"
+
+A host MUST record, each with who, when and why when one is given:
+
+- an install, an upgrade and a removal, with the pin;
+- each approval and refusal: of the plugin's own code in the browser, of
+  each scope, each secret, each egress host and each private address
+  (each its own entry);
+- trust given and withdrawn, where the host offers trust;
+- each danger mode change, the operator's switch included;
+- each refused page event, refused host call and refused write, with the
+  viewer, the plugin, the page and action or call, and why;
+- each interceptor's refusal, with its reason.
+
+A host MUST answer a "why" query, in its UI and in its API or CLI, that
+explains a plugin's state from these records: its pin, how its process
+runs and since when, by whom, why; what it may reach (hosts, addresses)
+and who approved each; its secrets by name, never by value; its scopes;
+its trust; and, for a refused event or write, which check refused it.
+
+## Routes and the bridge
+
+- A plugin's own API is served under a path of the plugin's own on the
+  host. The host MUST declare each route's access from describe, check
+  the caller before the route reaches the plugin, and pass the caller's
+  identity, never a token. A route's body is at most 1 MiB. A route's
+  answer is served as data under a sandboxed policy, never as a page of
+  the host's origin.
+- A plugin's own code in the browser reaches the host only through
+  `@sideways-works/prx/bridge` (its README has the API). The host's side
+  is `serve(handlers, context, {frame, origin})`:
+  - `call(route, body, signal)` proxies a route relative to the plugin's
+    own routes, with the viewer's identity the host adds. The frame never
+    holds a token, and reaches no route but its plugin's;
+  - `navigate(href)` gets an address already checked: a path in the app
+    or an http(s) address;
+  - `subscribe`, `toast` and `confirm` are the host's own topics, toasts
+    and dialogs; `emit` hears `height`, `shows`, `dirty` and `title`.
+- The frame's address names the host's origin as `#prx-host=<origin>`.
+  The frame takes answers from that origin alone, and the host MUST
+  answer its own frame's window alone, from origin `"null"` when the frame
+  is sandboxed.
+- The frame's policy MUST allow it no connection but its own UI origin
+  (`connect-src`), which serves the bundle's files and holds no session;
+  it reaches the host through the bridge alone.
+
+## Page error codes
+
+Every refusal of an event and every end of a page names one of five
+codes, the same over every transport:
+
+| Code | Means |
+|---|---|
+| `signed_out` | the viewer isn't signed in, or no longer is |
+| `forbidden` | the viewer lacks the access the page or action needs, or an interceptor refused |
+| `gone` | the page, its plugin or its pin is no longer there |
+| `invalid` | the host couldn't read what the page sent, or the event's element or action isn't on the page |
+| `failed` | anything else: the plugin or the host failed |
+
+- A host MUST send one of these codes, and no other, with each refusal
+  and end. A client reads a code it doesn't know as `failed`.
+- A page shows the code in its reader's language; a host's own words, when
+  it sends some, are for a log.
+- A request-first host closes a page's socket with 4401 (`signed_out`),
+  4403 (`forbidden`) or 4404 (`gone`); a socket-first host sends
+  `{"type": "error", "code": …}` and then closes. The plugin's own
+  refusal is not an error: it carries the plugin's words.
+
+## What install and approval screens show
+
+Before an admin installs or approves a plugin, the host MUST show, in the
+admin's language:
+
+- its name, version, source and pin (the checksum);
+- what it adds: its pages and where they mount, its routes, its
+  interceptors, and the accesses it declares with their default roles;
+- each egress host and private address it asks for;
+- each secret it asks for, with why and whether it writes;
+- each write scope it asks for, with why;
+- whether it ships its own code in the browser (a bundle, elements, a
+  module). When it does, the host MUST say the code draws in a framed box
+  and needs approval, and SHOULD show the bundle scan (`prx/lint/bundlescan`)
+  as advice: which browser APIs the code uses (network, storage, cookies,
+  code from strings, dynamic imports, messages outside the bridge,
+  service workers). The scan is advice, never a verdict: code can hide
+  what it uses, and a clean scan proves nothing;
+- that its process runs sandboxed. Danger mode is never offered at
+  install.
+
+The approval of own code says the plugin may draw its own pixels in a box
+on the host's pages. The trust step, where a host offers it, says the
+plugin's code then runs as each viewer, with their access. The danger
+mode dialog names the plugin and its source and says what the process
+can then reach.
 
 ## Roles
 
@@ -160,9 +557,10 @@ grants it by hand, or maps it to its own board token.
 
 An effect watches a `prx.Source`: a kind the host offers and what it
 names. The host holds the subscription while the page is open, checks it
-as the viewer, and sends the changes in a `notify` call. Which kinds exist
-is up to the host. Its client package makes the sources, so a plugin never
-spells a kind by hand.
+as the viewer, refusing and logging what the viewer may not see, and
+sends the changes in a `notify` call. Which kinds exist is up to the
+host. Its client package makes the sources, so a plugin never spells a
+kind by hand.
 
 ## The browser
 
@@ -178,7 +576,7 @@ is what it does, for a host that writes its own.
 A plugin's WebAssembly build runs in a worker with no network. The host
 loads it with Go's `wasm_exec.js` and:
 
-- serves the worker's script from its own origin with the policy
+- MUST serve the worker's script from its own origin with the policy
   `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'`;
 - defines `prxPush(pageID, json)` before it starts the program: a page's
   own changes arrive there;
@@ -189,15 +587,26 @@ loads it with Go's `wasm_exec.js` and:
 The worker starts from the server's first render (`start`) and takes the
 page over once its tree matches the server's. Tabs, filters and paging
 then answer in the browser. A read the worker lacks comes back in
-`needs`, and the host answers it with a `read` call. An event that needs
-the server comes back in `send`, and the host sends it to the plugin's
-process as a `ui` call.
+`needs`, and the host answers it with a `read` call, checked against the
+read's access and run read-only. An event that needs the server comes
+back in `send`, and the host sends it to the plugin's process as a `ui`
+call, through "Event order".
 
-## Secrets
+## A plugin's own UI: the frame
 
-The secrets an admin approved for a plugin are files, one per secret, in
-the directory `PRX_SECRETS` names, or under `/run/prx/secrets` when it is
-unset. `plugin.Secrets` reads them in server code alone.
+Every frame a host mounts a plugin's own code in (a bundle, an element, a
+module) MUST be:
+
+- sandboxed with `allow-scripts` alone: no `allow-same-origin`, no top
+  navigation, no forms, no modals, no popups that escape it;
+- on an origin other than the host's, which holds no cookie and no
+  session and sets none;
+- under `prx.FramePolicyFor(<that origin>, <the host's origins>)`, with no
+  inline script or style: the code styles itself with constructed style
+  sheets or the CSSOM;
+- holding no token, reaching the host through the bridge alone;
+- drawn inside the host's border with the plugin's name (see "Two axes of
+  trust").
 
 ## Embedded elements
 
@@ -209,51 +618,27 @@ plugin's manifest ships the file (`files`, `include` or `assets`).
 
 The host:
 
-- checks the path with `prx.CheckModule(release, path)` against the
+- MUST check the path with `prx.CheckModule(release, path)` against the
   release it pinned and verified by checksum, as it unpacked it: a
   relative path inside the release, with no `.` or `..` element, ending
   in `.js` or `.mjs`, a regular file reached through no symbolic link. A
   plugin whose module fails it is refused at install. Pass the unpacked
   release as an `fs.ReadLinkFS`, such as `os.DirFS`: on another file
   system the check can't see links.
-- serves that one file, and no other file of the release, as
+- MUST serve that one file, and no other file of the release, as
   `text/javascript` with `X-Content-Type-Options: nosniff`, from the
   pinned release's bytes, never from describe or the plugin's process.
   The module is one bundled file: its imports are not served.
-- loads it into a sandboxed frame (`sandbox="allow-scripts"`, no
-  `allow-same-origin`) on an origin other than the page's, with no
-  inline script or style, under `prx.FramePolicyFor(<that origin>,
-  <the host's origins>)`: the element styles itself with constructed
-  style sheets or the CSSOM. The frame holds no token and reaches no
-  network but that origin. Such a frame's origin is opaque, so a `<script type="module">`
-  fetches the module in CORS mode: the host answers it with
-  `Access-Control-Allow-Origin: *` (the file is no secret: the frame may
-  load it), or loads it as a classic `<script src>`, which needs none. A
-  module script without the header fails without a word.
+- loads it into a frame as above. Such a frame's origin is opaque, so a
+  `<script type="module">` fetches the module in CORS mode: the host
+  answers it with `Access-Control-Allow-Origin: *` (the file is no secret:
+  the frame may load it), or loads it as a classic `<script src>`, which
+  needs none. A module script without the header fails without a word.
 - hands `data` to the element as its `data` attribute, drawing it anew
-  with each `data`. Only when `plugmanifest.Trust` places the plugin in the
-  page (see "Untrusted by default") does the host mount the element in
-  the page instead, and pass its `prx-change` events to the action the
-  node names.
-
-## A plugin's own UI: the bridge
-
-A plugin's own UI, such as an editor, runs in a frame sandboxed with
-`allow-scripts` alone, on an origin of its own, and reaches the page only
-through `@sideways-works/prx/bridge` (its README has the API). The host's
-side is `serve(handlers, context, {frame, origin})`:
-
-- `call(route, body, signal)` proxies a route relative to the plugin's own
-  routes, with the viewer's identity the host adds. The frame never holds
-  a token.
-- `navigate(href)` gets an address already checked: a path in the app or
-  an http(s) address.
-- `subscribe`, `toast` and `confirm` are the host's own topics, toasts and
-  dialogs; `emit` hears `height`, `shows`, `dirty` and `title`.
-- The frame's address names the host's origin as `#prx-host=<origin>`.
-  The frame takes answers from that origin alone, and the host answers its
-  own frame's window alone, from origin `"null"` when the frame is
-  sandboxed.
+  with each `data`. Only where the host offers trust and
+  `trust.Place(plugmanifest.OwnModule)` places the plugin in the page does
+  the host mount the element in the page instead, and pass its
+  `prx-change` events to the action the node names.
 
 ## A plugin's own UI: the bundle
 
@@ -277,18 +662,18 @@ plugin's zip. A `locales/<lang>.json` beside the entry ships the UI's
 words in that language, and describe lists the languages
 (`ui.bundle.languages`).
 
-At install the host:
+At install the host MUST:
 
-- reads the bundle with `plugmanifest.Read` (`Values.UI.Bundle`) and
-  checks it against the release it unpacked and verified by checksum with
+- read the bundle with `plugmanifest.Read` (`Values.UI.Bundle`) and
+  check it against the release it unpacked and verified by checksum with
   `plugmanifest.CheckBundle(release, bundle)`: each listed file a regular
   file reached through no symbolic link, of its listed SHA-256. Pass the
-  release as an `fs.ReadLinkFS`, such as `os.DirFS`.
-- checks that describe names the same bundle with
-  `bundle.Agrees(describe's entry, describe's languages)`.
-- refuses the plugin when either fails.
+  release as an `fs.ReadLinkFS`, such as `os.DirFS`;
+- check that describe names the same bundle with
+  `bundle.Agrees(describe's entry, describe's languages)`;
+- refuse the plugin when either fails.
 
-The host serves the bundle:
+The host MUST serve the bundle:
 
 - under a path of its digest (`bundle.Digest()`), such as
   `https://<digest>.plugins.example.com/` or
@@ -313,27 +698,8 @@ The host serves the bundle:
   origin is opaque, so its module scripts, chunks and fetches load in CORS
   mode. The files are no secret.
 
-## Untrusted by default
-
-A plugin that runs its own code in the browser is untrusted: one whose
-manifest has `ui.bundle`, or whose describe names `ui.module` or
-elements. Its UI and its elements:
-
-- always mount in a frame sandboxed with `allow-scripts` alone (no
-  `allow-same-origin`, no top navigation, no popups that escape it), on
-  the bundle's origin, never in the host's page;
-- reach the host only through the bridge, which never hands them a token.
-
-Running them in the page takes two things, `plugmanifest.Trust`:
-
-- the operator allows trust install-wide (`Allowed`), and can turn it off;
-- an admin trusts this plugin with a per-plugin toggle (`Plugin`), after
-  a confirmation that says its code then runs as each viewer, with their
-  access.
-
-`trust.Place()` says where to mount it: `InFrame` unless both hold. The
-conformance kit fails a host that mounts the reference plugin's UI in the
-page or on the page's origin without trust.
+The bundle is always framed (see "Two axes of trust"): a host MUST NOT
+mount it in its page or on its page's origin, trusted or not.
 
 ## The plugin's own element in a page
 
@@ -342,23 +708,23 @@ one of the plugin's own custom elements: the page owns the layout and the
 data, the element its canvas (an editor, a graph). describe lists the
 elements the plugin declares (`ui.elements: [{tag, props, events}]`).
 
-- At install, `described.CheckElements(name)`: each tag in the plugin's
-  namespace (`<name>-…`), never `piperun-*`, with props that are no DOM
-  property. Before keeping a tree, `prx.Validate` and
-  `described.CheckTree(tree)`: every element is declared and set only with
-  props it declares.
-- The element is an opaque leaf. The host never draws, diffs or touches its
-  children or shadow root. A patch sets its changed fields as properties
-  on the same instance, found by its key, or replaces or removes the whole
-  node. Nothing around it may move it: a frame that moves loads again.
-  The browser client's `mount` keeps to this.
+- At install, a host MUST check `described.CheckElements(name)`: each
+  tag in the plugin's namespace (`<name>-…`), never `piperun-*`, with
+  props that are no DOM property. Before keeping a tree, `prx.Validate`
+  and `described.CheckTree(tree)` (see "Tree checks").
+- The element is an opaque leaf. The host never draws, diffs or touches
+  its children or shadow root. A patch sets its changed fields as
+  properties on the same instance, found by its key, or replaces or
+  removes the whole node. Nothing around it may move it: a frame that
+  moves loads again. The browser client's `mount` keeps to this.
 - Its events (`prx-event` with `{name, value}`) go to the plugin as the
   node's action, with `values.event` the name and `value` its JSON. State
   goes up only that way, and comes down only as fields.
-- Untrusted (the default): the element runs in a sandboxed frame on the
-  bundle's origin. The frame document loads the entry, which calls
+- It always runs in a frame on the bundle's origin, approved or not
+  trusted: the frame document loads the entry, which calls
   `mountElement(connect())`, and new fields reach it as a new context
-  (`framedElements` in `@sideways-works/prx/bridge`).
+  (`framedElements` in `@sideways-works/prx/bridge`). Until its code is
+  approved, the host draws a placeholder in its place.
 
 ## The plugin's own element at a mount point
 
@@ -382,22 +748,46 @@ element's own, and the element's `access` in `ui.elements`.
 - At install, `described.CheckElements(name)` also checks each element's
   mount: an element it declares, with an access of the form
   `topic:action`, a point's name, a title, and the element's props.
-- At a point, the host mounts the element only for a viewer who holds its
-  access, and hands it the props the element declares that the point
+- At a point, a host MUST mount the element only for a viewer who holds
+  its access, and hand it the props the element declares that the point
   knows, dropping the others (`mount.Pass(known)`). Point props are
   strings named as in "Page context (props)"; a prop the point doesn't
   know, such as `readOnly` above, is the host's to set or leave out.
-- Untrusted (the default), the element runs framed as in a page: the
-  host calls `framedElements({src, handlers, context})` with the point in
-  `context.point` and the passed props in `context.props`, and mounts
-  `(tag, fields, send)` with the same props as its fields. New props at
-  the same point are set on the same instance.
+- It runs framed as in a page: the host calls `framedElements({src,
+  handlers, context})` with the point in `context.point` and the passed
+  props in `context.props`, and mounts `(tag, fields, send)` with the same
+  props as its fields. New props at the same point are set on the same
+  instance.
 
 `examples/editor` is a whole plugin built this way, a CodeMirror editor
 mounted at a file view's point; its README says what a host does for it.
 
 ## Conformance
 
-Run `hosttest.Run` in the host's own tests against the host's real API,
-with the reference plugin installed as any plugin is. The README lists
-the checks.
+A host MUST run `hosttest.Run` in its own tests, in CI, against its real
+API, with the reference plugin installed as any plugin is. The README
+lists the checks. A check that needs a method the host doesn't answer
+(an optional interface of `hosttest`) is skipped, naming the MUST it
+covers and the method; a host that conforms answers them all.
+
+These MUSTs are out of the kit's reach, so each host's own tests and
+review keep them:
+
+- the process sandbox, danger mode and the operator's switch: what a
+  process can reach is the host's machine's, not its API's;
+- served processes (deadlines, idle stop, restart back-off, keying by
+  secrets): their effects are timings and memory, not answers;
+- the 30-second drop and the four-minute `again`: time, which a kit
+  would have to wait out;
+- each distinct host call made once per `ui` call: the plugin sees the
+  same answers whether the host asked once or twice;
+- secrets as files, their masking, and a writing secret kept from
+  unreviewed code: they are the process's environment and the host's
+  logs;
+- egress and private addresses: the network around the process;
+- builds: the host's background work;
+- writes and scopes: every write call is the host's own, so the kit can't
+  name one;
+- interceptors, routes, audit records and the "why" query: their shapes
+  are each host's own;
+- what install and approval screens show.
