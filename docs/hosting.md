@@ -382,7 +382,8 @@ same names for the same points:
   it logs or shows of that process (its output, its errors, its answers
   when logged): the value as it is, trimmed of surrounding white space,
   and in standard and URL-safe base64, padded or not. plugkit's `redact`
-  does this.
+  masks the value and its standard padded base64 today; a host masks the
+  other forms itself until it does.
 - Resolving a secret, and failing to, is audited without the value.
 
 ## Egress
@@ -775,7 +776,9 @@ API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
 (an optional part of `hosttest`: `Approvals`, `Pins`, `Session`) is
 skipped, naming the MUST it covers and the method; a host that conforms
-answers them all.
+answers them all. The host approves the reference plugin's own code and
+grants it no trust; `Approvals` looks at the unapproved and the trusted
+plugin on its own.
 
 These MUSTs are out of the kit's reach, so each host's own tests and
 review keep them:
