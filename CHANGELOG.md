@@ -3,6 +3,118 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.4.0 (unreleased)
+
+### A page's transport
+
+- New: `PageClient` takes a `transport`, how it reaches the page's host.
+  The client keeps what it draws (the tree, pending and chosen events,
+  patches, the worker and its takeover, the refusal checks); the
+  transport opens the page, says who the viewer is, carries what the page
+  sends, and matches each answer to its event, by `seq` and `event` or by
+  `id`, as its wire says. Two come built in:
+  - `requestFirst({base, token})`, the default and today's flow: the
+    first render from `GET base`, the page socket `base/live` opened with
+    `{token, page, lang, props}`, patches numbered by `seq` (a gap, a
+    repeat or a patch with none renders anew),
+    `POST base/events` with live updates off, and the worker's reads.
+    `new PageClient({base, token, ...})` still means it.
+  - `socketFirst({url, credentials: "cookie", probe})`: one socket per
+    open page, opened with the browser's cookies and nothing sent first.
+    Its first message is the render; events carry an `id` the answer
+    echoes; a push is a `patch` with none; `problem` is the plugin's
+    refusal, `refused` (with a `code`) the host's; `{type: "error", code}`
+    ends the page. Patches are numbered as requestFirst's are: the
+    render's `seq` (0 when it has none) is the base, and each `patch`,
+    and each `problem` with ops, carries `seq` one past the last. One that
+    skips a number, repeats one or has none means a change was lost: the
+    page drops the socket, applies nothing more from it, and opens again,
+    and the host renders it anew. Any other close opens the page again, for as long as
+    it takes, backing off up to 15 seconds. A close before the host said
+    anything, `tries` times in a row (3), calls `probe`, which says why
+    the host refused the upgrade (the browser hides the status): a code
+    ends the page; undefined, or a failure, can't tell (the network is
+    down, the host restarts), and the page keeps trying and asks again
+    after as many closes. Without a probe it keeps trying. It carries
+    events alone: new props open the page again at the address `url`
+    makes of them, which must carry them, encoded as the host reads them;
+    it sends no render again, cells or reads, so no worker takes the page
+    over. `socket` makes the WebSocket for a test.
+- New: one shape for refusals and ends, whatever the transport.
+  `PageError` is `{code, message?}` and `PageErrorCode` one of
+  `signed_out`, `forbidden`, `gone`, `invalid` and `failed`; a code a host
+  sends, or a probe answers, that prx doesn't know is `failed`, and
+  `message` is the host's own words, for a log. Close codes 4401, 4403
+  and 4404, `{type: "error", code}` and a refused upgrade all end the
+  page as one: `state.ended`, with `state.failed` set, and a worker that
+  held the page lets it go.
+- New `PageState` fields, all optional: `ended`; `refused`, the code of
+  the last refused event when the host gave one; `reconnecting`, the page
+  renders anew once its connection is back; `extra`, the last render's
+  fields prx doesn't read (a host's own, such as where the plugin's UI is
+  served). A render clears `notice` and `refused`.
+- `ClientOptions.page` and `props` are optional (`page` names the page to
+  the worker; without it no worker takes the page over). `base` is
+  required only without a `transport`.
+- `Transport`, `Connection` and `Sink` are exported for a host with
+  another handshake, with `pageErrorCode` and `closeError`. A transport
+  says whether it `moves` a page to new props and whether it carries a
+  `worker`'s cells and reads; without that, no worker takes a page over
+  even when the render names a build.
+- requestFirst also ends the page on an `{type: "error", code}` message
+  on its socket, and renders it anew after a patch, or an answer with
+  ops, that has no `seq` (it dropped their ops before); nothing else
+  about its flow changes.
+- The messages keep their shapes; a socket-first host adds `seq` (see
+  below). `prx.Protocol` stays 3.
+- Tests: `js/test/transports.test.ts` runs the same checks against a fake
+  host of each wire (first render, an event and its patch, a push, the
+  plugin's refusal, the host's refusal, each end, a dropped connection,
+  a patch whose `seq` skips, repeats or is missing, a page refused before
+  it opens), and each transport's own.
+
+Migrating a host:
+
+- A host that speaks requestFirst needs nothing: `new PageClient({base,
+  token, page, props, lang})` works as before. A patch it sends without
+  a `seq` now renders the page anew; its ops were dropped before. To show why a page ended,
+  read `state.ended?.code` rather than `failed` alone.
+- A host whose page socket is opened with cookies and draws first, and
+  which wrote its own client for it, numbers its patches, then drops that
+  client. The render carries `seq`, the base (0 when it has none), and
+  each `patch`, an event's answer with no ops included, and each
+  `problem` with ops, carries `seq` one past the last the socket sent.
+  Number them where the socket writes them, under the lock that orders
+  the writes, so that a push and an event's answer go out in the order
+  of their numbers. Without `seq`, every patch renders the page anew.
+  Then:
+
+  ```ts
+  const client = new PageClient({
+    transport: socketFirst({
+      url: ({ lang }) => pageSocketAddress(plugin, page, place, lang),
+      credentials: "cookie",
+      // only a 401 is signed out; a 5xx or a network error can't tell
+      probe: async () => {
+        const r = await fetch("/api/v1/user");
+        return r.status === 401 ? "signed_out" : r.ok ? "gone" : undefined;
+      },
+    }),
+    lang,
+  });
+  mount(el, client, { lang, elements, adapter });
+  ```
+
+  Then read the render's own fields (such as where the plugin's UI is
+  served) in `state.extra`, the codes in `state.ended?.code` and
+  `state.refused?.code`, and `state.reconnecting`. A new place is a new
+  client, or `setProps`, which opens the page again. Two behaviours may
+  differ from such a client: an event sent after a dropped connection
+  waits for the new socket's render (`send` answers undefined until
+  then), and a push that is a `patch` clears `notice` and `refused`, as
+  requestFirst's does.
+- A host with another handshake implements `Transport` and passes it.
+
 ## v0.3.1
 
 ### A framed element's frame shrinks
