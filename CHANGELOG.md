@@ -10,16 +10,14 @@ version line.
 - The editor example's browser tests check that the editor takes its
   frame's whole width and the frame the editor's whole height, at 390px
   and at 1280px, in each engine. They pass without a change to the
-  example: an editor that looked half its frame's width in Chromium at a
-  device scale of 2 was a screenshot of a frame on another site, painted
-  at half its size, not the editor's layout.
+  example. An editor that looked half its frame's width and height in a
+  headless Chromium screenshot at a device scale of 2 measured its
+  frame's full size inside the frame, and drew full width in Firefox.
 
 Migrating a host:
 
-- Nothing changes. To check a framed element's size, measure it in the
-  frame (`getBoundingClientRect`) rather than from a screenshot: Chromium
-  may paint a frame on another site at the wrong scale in a headless
-  screenshot.
+- Nothing changes. To check a framed element's size, measure it inside
+  the frame (`getBoundingClientRect`), not from a screenshot alone.
 
 ## v0.3.0
 
