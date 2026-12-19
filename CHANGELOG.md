@@ -23,19 +23,25 @@ version line.
     Its first message is the render; events carry an `id` the answer
     echoes; a push is a `patch` with none; `problem` is the plugin's
     refusal, `refused` (with a `code`) the host's; `{type: "error", code}`
-    ends the page. A close before the host said anything, `tries` times
-    in a row (3), calls `probe`, which says why the host refused the
-    upgrade (the browser hides the status). It carries events alone: new
-    props open the page again at the address `url` makes of them, and it
-    sends no render again, cells or reads, so no worker takes the page
+    ends the page. Any other close opens the page again, for as long as
+    it takes, backing off up to 15 seconds. A close before the host said
+    anything, `tries` times in a row (3), calls `probe`, which says why
+    the host refused the upgrade (the browser hides the status): a code
+    ends the page; undefined, or a failure, can't tell (the network is
+    down, the host restarts), and the page keeps trying and asks again
+    after as many closes. Without a probe it keeps trying. It carries
+    events alone: new props open the page again at the address `url`
+    makes of them, which must carry them, encoded as the host reads them;
+    it sends no render again, cells or reads, so no worker takes the page
     over. `socket` makes the WebSocket for a test.
 - New: one shape for refusals and ends, whatever the transport.
   `PageError` is `{code, message?}` and `PageErrorCode` one of
   `signed_out`, `forbidden`, `gone`, `invalid` and `failed`; a code a host
-  sends that prx doesn't know is `failed`, and `message` is the host's
-  own words, for a log. Close codes 4401, 4403 and 4404, `{type:
-  "error", code}` and a refused upgrade all end the page as one:
-  `state.ended`, with `state.failed` set.
+  sends, or a probe answers, that prx doesn't know is `failed`, and
+  `message` is the host's own words, for a log. Close codes 4401, 4403
+  and 4404, `{type: "error", code}` and a refused upgrade all end the
+  page as one: `state.ended`, with `state.failed` set, and a worker that
+  held the page lets it go.
 - New `PageState` fields, all optional: `ended`; `refused`, the code of
   the last refused event when the host gave one; `reconnecting`, the page
   renders anew once its connection is back; `extra`, the last render's
@@ -70,7 +76,11 @@ Migrating a host:
     transport: socketFirst({
       url: ({ lang }) => pageSocketAddress(plugin, page, place, lang),
       credentials: "cookie",
-      probe: async () => ((await signedIn()) ? "gone" : "signed_out"),
+      // only a 401 is signed out; a 5xx or a network error can't tell
+      probe: async () => {
+        const r = await fetch("/api/v1/user");
+        return r.status === 401 ? "signed_out" : r.ok ? "gone" : undefined;
+      },
     }),
     lang,
   });

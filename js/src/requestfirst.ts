@@ -135,8 +135,10 @@ class RequestFirst implements Connection {
       ops = r.ops ?? [];
     }
     const { seq: _, message, ops: __, data, ...rest } = r;
+    const { code, ...answer } = rest as typeof rest & { code?: unknown };
     this.sink.answer({
-      ...rest,
+      ...answer,
+      ...(code !== undefined ? { code: pageErrorCode(code) } : {}),
       ...(ops ? { ops, ...(data ? { data } : {}) } : {}),
       ...(r.type === "patch" ? {} : { text: r.text ?? { v: message ?? "" } }),
     });

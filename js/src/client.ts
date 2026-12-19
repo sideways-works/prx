@@ -252,6 +252,8 @@ export class PageClient {
       },
       end: (e) => {
         if (!current()) return;
+        // nothing the worker does reaches the host any more
+        this.drop();
         this.settle();
         clearInterval(this.fresh);
         this.set({ ended: e, failed: true, stale: false, going: false, reconnecting: false });

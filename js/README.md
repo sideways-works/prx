@@ -70,11 +70,19 @@ import { PageClient, socketFirst } from "@sideways-works/prx";
 
 const client = new PageClient({
   transport: socketFirst({
-    url: ({ lang }) => `/api/v1/plugins/orders/pages/counter/live?repo=shop&lang=${lang}`,
+    // the address carries the props, encoded as the host reads them
+    url: ({ props, lang }) =>
+      `/api/v1/plugins/orders/pages/counter/live?${new URLSearchParams({ ...props, lang })}`,
     credentials: "cookie",
-    // the browser hides why a host refused the upgrade: ask
-    probe: async () => ((await fetch("/api/v1/user")).ok ? "gone" : "signed_out"),
+    // the browser hides why a host refused the upgrade: ask. Only a 401
+    // says signed out; a 5xx or a network error can't tell, so the page
+    // keeps opening again
+    probe: async () => {
+      const r = await fetch("/api/v1/user");
+      return r.status === 401 ? "signed_out" : r.ok ? "gone" : undefined;
+    },
   }),
+  props: { repo: "shop" },
   lang: "en",
 });
 ```
@@ -82,8 +90,12 @@ const client = new PageClient({
 Its socket's first message is the render; events carry an `id` that the
 answer echoes; a push is a `patch` with none; the plugin's refusal is a
 `problem`, the host's a `refused` with a `code`; `{type: "error", code}`
-ends the page. It carries events alone: new props open the page again at
-the address `url` makes of them, and no worker takes the page over.
+ends the page. Any other close opens the page again, for as long as it
+takes; after a few closes before the host said anything, `probe` says
+whether the host refused the upgrade (a code ends the page) or can't tell
+(undefined, or a failure: it keeps trying). It carries events alone: new
+props open the page again at the address `url` makes of them, which must
+carry them, and no worker takes the page over.
 
 Both end a page the same way: `state.ended` is a `PageError`, `{code}`,
 whether the host closed with 4401, 4403 or 4404, sent `{type: "error",

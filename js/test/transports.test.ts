@@ -111,7 +111,9 @@ function requestFirstHost(): FakeHost {
 
 // socketFirstHost draws the page as its socket's first message, answers
 // events by id, and ends a page with an error message, then a close.
-function socketFirstHost(probe = vi.fn(async (): Promise<PageErrorCode> => "gone")): FakeHost {
+function socketFirstHost(
+  probe = vi.fn(async (): Promise<PageErrorCode | undefined> => "gone"),
+): FakeHost {
   const render = () =>
     last().push({
       type: "render",
@@ -408,14 +410,58 @@ describe("socketFirst", () => {
     FakeWorker.onPost = () => {};
   });
 
-  it("ends as failed when it has no probe", async () => {
+  it("keeps opening again with no probe", async () => {
+    vi.useFakeTimers();
     const c = new PageClient({
       transport: socketFirst({ url: "/live", credentials: "cookie", tries: 1 }),
       lang: "en",
       again: 0,
     });
-    last().close(1006);
-    await tick();
+    for (let i = 0; i < 5; i++) {
+      last().close(1006);
+      await vi.advanceTimersByTimeAsync(16_000);
+    }
+    expect(c.state.ended).toBeUndefined();
+    expect(FakeSocket.all).toHaveLength(6);
+    c.close();
+  });
+
+  it("keeps a rendered page opening again while the probe can't tell", async () => {
+    const probe = vi.fn(async (): Promise<PageErrorCode | undefined> => {
+      throw new TypeError("Failed to fetch");
+    });
+    const host = socketFirstHost(probe);
+    const c = host.open();
+    await host.ready(c);
+    vi.useFakeTimers();
+    host.drop();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(16_000);
+      last().close(1006);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(c.state.ended).toBeUndefined();
+    expect(c.state.reconnecting).toBe(true);
+    // undefined can't tell either
+    probe.mockImplementation(async () => undefined);
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(16_000);
+      last().close(1006);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(c.state.ended).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(16_000);
+    host.back();
+    expect(c.state).toMatchObject({ reconnecting: false, stale: false, tree });
+    c.close();
+  });
+
+  it("reads a probe's code it doesn't know as failed", async () => {
+    const host = socketFirstHost(vi.fn(async () => "melted" as PageErrorCode));
+    const c = host.open();
+    await host.opened(c);
     expect(c.state.ended).toEqual({ code: "failed" });
     c.close();
   });
@@ -432,6 +478,15 @@ describe("requestFirst", () => {
     await host.ready(c);
     last().push({ type: "error", code: "gone" });
     expect(c.state.ended).toEqual({ code: "gone" });
+    c.close();
+  });
+
+  it("reads a refusal's code it doesn't know as failed", async () => {
+    const host = requestFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    last().push({ type: "refused", event: c.press("root/add", "@click"), code: "melted" });
+    expect(c.state.refused).toEqual({ code: "failed" });
     c.close();
   });
 

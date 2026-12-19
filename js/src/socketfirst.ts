@@ -9,9 +9,11 @@
 //   {type: "refused", id, code}                  refused before the plugin ran
 //   {type: "error", code, message?}              the page ends; the host closes
 // A close with 4401, 4403 or 4404 ends the page too. Any other close
-// opens the page again, and the host renders it anew. A host that refuses
-// the upgrade (401, 403, 404) is a close the browser hides the status of:
-// after a few closes before the host said anything, probe says why.
+// opens the page again, and the host renders it anew, as long as it
+// takes. A host that refuses the upgrade (401, 403, 404) is a close the
+// browser hides the status of, as is a network that is down: after a few
+// closes before the host said anything, probe says which. Only a code
+// ends the page; a probe that can't tell lets it keep trying.
 // It carries a person's events alone: no props (a new place opens the page
 // again), no render again, no worker's reads or cells.
 import {
@@ -31,15 +33,20 @@ import type { Op, Value } from "./wire.js";
 
 export type SocketFirstOptions = {
   // url is the page socket's address, or makes it from where the page
-  // opens; a relative address resolves against the document's
+  // opens: it carries the props, which nothing else sends, encoded as
+  // the host reads them; a relative address resolves against the
+  // document's
   url: string | ((at: Opening) => string);
   // credentials say how the host knows the viewer: "cookie", the cookies
   // the browser sends with the upgrade (the host checks its Origin)
   credentials: "cookie";
   // probe says why the host refused the socket before it said anything,
-  // such as "signed_out" when the viewer's session ended, or "gone";
-  // without it the page ends as "failed"
-  probe?: () => Promise<PageErrorCode>;
+  // such as "signed_out" when the viewer's session ended, or "gone", which
+  // end the page. It answers undefined, or fails, when it can't tell, as
+  // while the network is down or the host restarts: the page keeps
+  // opening again, and asks again after as many closes. Without it the
+  // page keeps opening again.
+  probe?: () => Promise<PageErrorCode | undefined>;
   // tries is how many closes in a row, before the host said anything,
   // the page takes before it probes; 3 unless set
   tries?: number;
@@ -163,21 +170,28 @@ class SocketFirst implements Connection {
         this.end(ended.code, ended.message);
         return;
       }
-      // the browser hides why a host refused the upgrade: after a few
-      // closes before it said anything, ask
-      if (!heard && ++this.early >= (this.opts.tries ?? 3)) {
-        const probe = this.opts.probe ?? (async () => "failed" as const);
-        void probe().then(
-          (why) => this.end(why),
-          () => this.end("failed"),
-        );
-        return;
-      }
       // the node went away, or the connection dropped: the page opens
       // again, afresh, wherever the host serves it
       this.sink.lost(true);
-      this.retry = setTimeout(() => this.connect(), this.wait);
-      this.wait = Math.min(this.wait * 2, longestWait);
+      // the browser hides why a host refused the upgrade: after a few
+      // closes before it said anything, ask
+      const probe = this.opts.probe;
+      if (!heard && probe && ++this.early >= (this.opts.tries ?? 3)) {
+        this.early = 0;
+        void probe().then(
+          (why) => (why === undefined ? this.later() : this.end(pageErrorCode(why))),
+          () => this.later(),
+        );
+        return;
+      }
+      this.later();
     };
+  }
+
+  // later opens the page again after the wait, each wait longer.
+  private later() {
+    if (this.done) return;
+    this.retry = setTimeout(() => this.connect(), this.wait);
+    this.wait = Math.min(this.wait * 2, longestWait);
   }
 }
