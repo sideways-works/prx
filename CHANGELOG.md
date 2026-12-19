@@ -25,6 +25,7 @@ version line.
 - It is advice for the admin who approves the code, shown at install,
   never a gate: code can hide what it uses, so a clean scan proves
   nothing. The package needs nothing beyond the standard library.
+
 ## v0.3.1
 
 ### A framed element's frame shrinks
