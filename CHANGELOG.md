@@ -87,6 +87,30 @@ Migrating a host:
   requestFirst's does.
 - A host with another handshake implements `Transport` and passes it.
 
+## v0.3.1 (unreleased)
+
+### The reference plugin's card shows in its frame
+
+- Fixed: the reference plugin's bundle entry (`hosttest`'s release,
+  `ui/main.js`) defined its elements but never mounted one, so a host
+  that framed `prx-conformance-card` showed an empty frame. Framed, the
+  entry now calls `mountElement(connect())`; in a page that trusts the
+  plugin it doesn't.
+- The bundle carries the bridge it imports, `ui/bridge.js`, built from
+  `js/src/bridge` by `npm run reference` in `js/`; a unit test fails when
+  the file differs from what the source builds. `esbuild` (0.28.2, the
+  editor example's) is a dev dependency of `js/`.
+- A browser test (`js/e2e/reference.spec.ts`) frames the reference
+  bundle with `framedElements` and checks the card shows its props, takes
+  new ones, and sends its `change` event to the page.
+
+Migrating a host:
+
+- The reference bundle lists one more file, `ui/bridge.js`, so its digest
+  changes. A host that installs it from `hosttest.Release()` and
+  `hosttest.ManifestUI()` needs nothing else; a host that pinned the
+  bundle's digest or file list in a test takes the new ones.
+
 ## v0.3.0
 
 ### The bridge

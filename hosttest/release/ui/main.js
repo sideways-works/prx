@@ -1,5 +1,8 @@
 // The reference plugin's own UI: its entry defines its elements, loads a
-// chunk and starts a worker as a bundle's entry does.
+// chunk and starts a worker as a bundle's entry does. In its frame, it
+// mounts the element the host's context names.
+import { connect, mountElement } from "./bridge.js";
+
 const chunk = import("./chunk.js");
 
 // The card shows its title and count, set as properties, and sends a
@@ -48,5 +51,9 @@ class Panel extends HTMLElement {
 }
 
 if (!customElements.get("prx-conformance-panel")) customElements.define("prx-conformance-panel", Panel);
+
+// Framed, the host reaches the element through the bridge alone; in a page
+// that trusts the plugin, the host mounts the element itself.
+if (window.parent !== window) mountElement(connect()).catch(() => {});
 
 export { chunk };
