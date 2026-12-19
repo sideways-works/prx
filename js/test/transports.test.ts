@@ -609,7 +609,12 @@ describe("requestFirst", () => {
     const c = host.open();
     await host.ready(c);
     vi.useFakeTimers();
-    last().push({ type: "problem", event: c.press("root/add", "@click"), ops: bump, message: "no" });
+    last().push({
+      type: "problem",
+      event: c.press("root/add", "@click"),
+      ops: bump,
+      message: "no",
+    });
     expect(c.state.cells).toEqual({ n: 0 });
     expect(last().readyState).toBe(3);
     await vi.advanceTimersByTimeAsync(600);
