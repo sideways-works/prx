@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"mime"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,15 @@ type Pins interface {
 	Unpin(tb testing.TB)
 }
 
+// UIRequests is a host a test can send any request to on the plugin's UI
+// origin.
+type UIRequests interface {
+	// UIRequest sends method to path on the reference plugin's UI
+	// origin, path inside the release as UI takes it ("" for the bundle's
+	// root), following no redirect, and answers the status and header.
+	UIRequest(tb testing.TB, method, path string) (status int, header http.Header)
+}
+
 // Session is an open page whose viewer can be signed out.
 type Session interface {
 	// SignOut ends the session the page was opened with.
@@ -135,6 +145,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("a removed pin ends the page as gone", unpinned(h))
 	t.Run("a signed-out viewer's page ends as signed_out", signedOut(h))
 	t.Run("own code waits for approval and stays framed when trusted", func(t *testing.T) { approvals(h)(t) })
+	t.Run("the UI origin serves files alone", func(t *testing.T) { originServesFiles(h)(t) })
 }
 
 // skip skips a check the host can't answer for want of an optional part.
@@ -552,7 +563,7 @@ func module(h Host) func(*testing.T) {
 			t.Errorf("the module is served as %q, want text/javascript", ct)
 		}
 
-		for _, p := range []string{"web/unlisted.js", "../" + ModulePath, "web/../" + ModulePath, "/" + ModulePath, "manifest.yaml"} {
+		for _, p := range []string{"web/unlisted.js", "../" + ModulePath, "web/../" + ModulePath, "/" + ModulePath, manifestFile} {
 			if _, _, ok := h.Module(t, p); ok {
 				t.Errorf("the host serves %q, which describe names as no module", p)
 			}

@@ -261,8 +261,14 @@ func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, &kitHost{}) }
 // The kit host's origins: its pages', and its plugins' own UI's.
 const (
 	pageOrigin = "https://forge.example"
-	uiOrigin   = "https://ui.forge-plugins.example"
+	// uiDomain holds each pin's own UI origin, named by its bundle's
+	// digest.
+	uiDomain = "forge-plugins.example"
 )
+
+// uiOrigin is the reference plugin's pin's own UI origin: a host name
+// label is at most 63 characters, so it holds the digest's first 32.
+func uiOrigin() string { return "https://" + hosttest.BundleDigest()[:32] + "." + uiDomain }
 
 // UI serves the bundle's listed files under its digest, each checked
 // against its listed digest as a host checks the release at install, and
@@ -271,12 +277,12 @@ func (*kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
 	tb.Helper()
 
 	header := http.Header{
-		"Content-Security-Policy":     {prx.FramePolicyFor(uiOrigin, pageOrigin)},
+		"Content-Security-Policy":     {prx.FramePolicyFor(uiOrigin(), pageOrigin)},
 		"X-Content-Type-Options":      {"nosniff"},
 		"Cache-Control":               {"public, max-age=31536000, immutable"},
 		"Access-Control-Allow-Origin": {"*"},
 	}
-	at := uiOrigin + "/" + hosttest.BundleDigest() + "/"
+	at := uiOrigin() + "/"
 
 	if p == "" {
 		header.Set("Content-Type", "text/html; charset=utf-8")
@@ -325,9 +331,26 @@ func (*kitHost) Frame(testing.TB) hosttest.Frame {
 	return hosttest.Frame{
 		PageOrigin: pageOrigin,
 		Sandbox:    "allow-scripts",
-		Src:        uiOrigin + "/" + hosttest.BundleDigest() + "/#prx-host=" + url.QueryEscape(pageOrigin),
+		Src:        uiOrigin() + "/#prx-host=" + url.QueryEscape(pageOrigin),
 		Label:      hosttest.Name,
 	}
+}
+
+// UIRequest answers GET and HEAD with what UI serves, 404 where it serves
+// nothing, and refuses every other method.
+func (h *kitHost) UIRequest(tb testing.TB, method, p string) (int, http.Header) {
+	tb.Helper()
+
+	if method != http.MethodGet && method != http.MethodHead {
+		return http.StatusMethodNotAllowed, http.Header{"Allow": {"GET, HEAD"}}
+	}
+
+	r, ok := h.UI(tb, p)
+	if !ok {
+		return http.StatusNotFound, http.Header{}
+	}
+
+	return http.StatusOK, r.Header
 }
 
 // Unapproved draws a placeholder naming the plugin.

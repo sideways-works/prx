@@ -25,7 +25,7 @@ var BundleLanguages = []string{"de", "en"} //nolint:gochecknoglobals // a list t
 
 // bundlePaths are the bundle's files; ui/unlisted.js is a file of the
 // release the bundle doesn't list.
-var bundlePaths = []string{"ui/chunk.js", "ui/locales/de.json", "ui/locales/en.json", "ui/main.js", "ui/worker.js"} //nolint:gochecknoglobals // a list to read
+var bundlePaths = []string{"ui/bridge.js", "ui/chunk.js", "ui/locales/de.json", "ui/locales/en.json", "ui/main.js", "ui/worker.js"} //nolint:gochecknoglobals // a list to read
 
 // BundleFiles are the reference plugin's bundle, each path with the
 // SHA-256 of its bytes in lower-case hex.
@@ -96,6 +96,10 @@ type Frame struct {
 	Label       string
 }
 
+// manifestFile is the release's manifest, a file the UI origin never
+// serves.
+const manifestFile = "manifest.yaml"
+
 // typeJS is a script's media type.
 const typeJS = "text/javascript"
 
@@ -123,8 +127,8 @@ func bundleServed(h Host) func(testing.TB) {
 			}
 
 			u, err := url.Parse(r.URL)
-			if err != nil || !slices.Contains(strings.Split(u.Path, "/"), digest) {
-				tb.Errorf("%s is served at %q: want a path of the bundle's digest %s", p, r.URL, digest)
+			if err != nil || !ofDigest(u, digest) {
+				tb.Errorf("%s is served at %q: want an address of the bundle's digest %s", p, r.URL, digest)
 			} else if origin == "" {
 				origin = u.Scheme + "://" + u.Host
 			} else if o := u.Scheme + "://" + u.Host; o != origin {
@@ -154,7 +158,7 @@ func bundleServed(h Host) func(testing.TB) {
 
 		servedAsUI(tb, "the frame document", doc)
 
-		for _, p := range []string{"ui/unlisted.js", "manifest.yaml", ModulePath, "../" + BundleEntry, "ui/../" + BundleEntry, "/" + BundleEntry, "ui", "ui/"} {
+		for _, p := range []string{"ui/unlisted.js", manifestFile, ModulePath, "../" + BundleEntry, "ui/../" + BundleEntry, "/" + BundleEntry, "ui", "ui/"} {
 			if _, ok := h.UI(tb, p); ok {
 				tb.Errorf("the host serves %q, which the bundle doesn't list", p)
 			}
@@ -192,6 +196,10 @@ func servedAsUI(tb testing.TB, what string, r Served) {
 
 	if r.Header.Get("Set-Cookie") != "" {
 		tb.Errorf("%s sets a cookie", what)
+	}
+
+	if r.Header.Get("Access-Control-Allow-Credentials") != "" {
+		tb.Errorf("%s allows credentials", what)
 	}
 }
 
@@ -262,12 +270,80 @@ func inFrame(tb testing.TB, f Frame) {
 		tb.Errorf("the frame's origin is the page's, %s: the UI runs on an origin of its own", o)
 	}
 
-	if !slices.Contains(strings.Split(u.Path, "/"), BundleDigest()) {
+	if !ofDigest(u, BundleDigest()) {
 		tb.Errorf("the frame's address %q isn't under the bundle's digest", f.Src)
 	}
 
 	if got := frag(u.Fragment, "prx-host"); got != f.PageOrigin {
 		tb.Errorf("the frame's address names the host %q, want the page's origin %s", got, f.PageOrigin)
+	}
+}
+
+// minDigestLabel is the fewest of the digest's hex digits a host name's
+// label holds: a label is at most 63 characters, the digest 64.
+const minDigestLabel = 32
+
+// ofDigest says whether u is an address of the bundle's digest: a segment
+// of its path, or a label of its host name that starts the digest, of
+// minDigestLabel digits or more.
+func ofDigest(u *url.URL, digest string) bool {
+	if slices.Contains(strings.Split(u.Path, "/"), digest) {
+		return true
+	}
+
+	return slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(l string) bool {
+		return len(l) >= minDigestLabel && strings.HasPrefix(digest, l)
+	})
+}
+
+// originServesFiles checks the plugin's UI origin serves nothing but files: it
+// refuses every method but GET and HEAD, answers 404 and never a redirect
+// where it serves nothing, a route's path among them, and sets no cookie
+// and allows no credentials.
+func originServesFiles(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		r, ok := h.(UIRequests)
+		if !ok {
+			skip(tb, "the UI origin takes GET and HEAD alone, serves no route, redirects nowhere and sets no cookie", "UIRequests (UIRequest)")
+		}
+
+		answered := func(what string, header http.Header) {
+			if header.Get("Set-Cookie") != "" {
+				tb.Errorf("%s sets a cookie on the UI origin", what)
+			}
+
+			if header.Get("Access-Control-Allow-Credentials") != "" {
+				tb.Errorf("%s allows credentials on the UI origin", what)
+			}
+		}
+
+		if status, header := r.UIRequest(tb, http.MethodHead, BundleEntry); status != http.StatusOK {
+			tb.Errorf("HEAD %s answers %d, want 200", BundleEntry, status)
+		} else {
+			answered("HEAD "+BundleEntry, header)
+		}
+
+		for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			for _, p := range []string{"", BundleEntry} {
+				status, header := r.UIRequest(tb, m, p)
+				if status != http.StatusMethodNotAllowed {
+					tb.Errorf("%s %q on the UI origin answers %d, want 405", m, p, status)
+				}
+
+				answered(m+" "+p, header)
+			}
+		}
+
+		for _, p := range []string{"routes/ping", "api/v1/ping", "ui", "ui/missing.js", manifestFile} {
+			status, header := r.UIRequest(tb, http.MethodGet, p)
+			if status != http.StatusNotFound {
+				tb.Errorf("GET %q on the UI origin answers %d, want 404: it serves the bundle's files alone, and redirects nowhere", p, status)
+			}
+
+			answered("GET "+p, header)
+		}
 	}
 }
 

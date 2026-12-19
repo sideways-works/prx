@@ -175,7 +175,7 @@ The checks are:
   element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
   and the page goes on.
 
-Three checks need an optional part of the host, and are skipped, saying
+Four checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
@@ -184,7 +184,11 @@ so, when the host doesn't answer it:
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;
 - `hosttest.Session`, on a page: an event after the viewer signed out
-  ends the page as `signed_out`.
+  ends the page as `signed_out`;
+- `hosttest.UIRequests`: the plugin's UI origin takes `GET` and `HEAD`
+  alone (405 for the rest), answers 404 and never a redirect where it
+  serves nothing, a route's path among them, and sets no cookie and allows
+  no credentials.
 
 [Hosting](docs/hosting.md) is the contract these check, and lists what
 no kit can check.

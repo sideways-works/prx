@@ -221,3 +221,50 @@ func TestTheApprovalCheckFailsAHostThatTrustsABundle(t *testing.T) {
 		}
 	}
 }
+
+// originHost answers requests on the UI origin as a host should; its
+// fields make it do otherwise.
+type originHost struct {
+	uiHost
+
+	takesPost, redirects, routes, cookie bool
+}
+
+func (h originHost) UIRequest(_ testing.TB, method, p string) (int, http.Header) {
+	header := http.Header{}
+	if h.cookie {
+		header.Set("Set-Cookie", "s=1")
+	}
+
+	switch {
+	case method != http.MethodGet && method != http.MethodHead && !h.takesPost:
+		return http.StatusMethodNotAllowed, header
+	case h.redirects && p == "ui":
+		return http.StatusMovedPermanently, header
+	case h.routes && p == "routes/ping":
+		return http.StatusOK, header
+	}
+
+	if _, ok := h.UI(nil, p); ok {
+		return http.StatusOK, header
+	}
+
+	return http.StatusNotFound, header
+}
+
+// A UI origin that takes a POST, redirects, serves a route or sets a
+// cookie fails the kit.
+func TestTheOriginCheckFailsAnOriginThatServesMore(t *testing.T) {
+	originServesFiles(originHost{})(t)
+
+	for name, h := range map[string]originHost{
+		"takes a POST":   {takesPost: true},
+		"redirects":      {redirects: true},
+		"serves a route": {routes: true},
+		"sets a cookie":  {cookie: true},
+	} {
+		if !fails(originServesFiles(h)) {
+			t.Errorf("the kit passes a UI origin that %s", name)
+		}
+	}
+}
