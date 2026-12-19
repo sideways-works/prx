@@ -47,8 +47,6 @@ Migrating a host:
 - Serve each pin's UI on an origin of its own, named by its digest,
   never shared.
 
-## v0.3.1 (unreleased)
-
 ## v0.3.1
 
 ### A framed element's frame shrinks
