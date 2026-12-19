@@ -10,6 +10,21 @@ export {
   mount,
   setAdapter,
 } from "./render.js";
+export { type RequestFirstOptions, requestFirst } from "./requestfirst.js";
+export { type SocketFirstOptions, socketFirst } from "./socketfirst.js";
+export {
+  type Answer,
+  type Connection,
+  closeError,
+  type Opening,
+  type Outgoing,
+  type PageError,
+  type PageErrorCode,
+  pageErrorCode,
+  type Render,
+  type Sink,
+  type Transport,
+} from "./transport.js";
 export { apply, drawsNothing, find, firstDifference, local } from "./tree.js";
 export type * from "./wire.js";
 export { kinds } from "./wire.js";

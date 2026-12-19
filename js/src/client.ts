@@ -1,15 +1,25 @@
-// The page socket: one open page of a plugin, as a host serves it. The
-// first render comes from a request, then patches over a WebSocket, keyed
-// by element; with live updates off, events go as plain requests. A lost
-// connection renders the page again from scratch. When the plugin has a
-// browser build, its worker takes the page over once it renders the same
-// tree: tabs, filters and paging then run in the browser, reads come from
-// the host as data, and writing actions still go to the server. When the
-// browser can't run the page, the server takes it over; with the
-// plugin's fallback off, the page says why and stops.
+// The page client: one open page of a plugin, as a host serves it. Its
+// transport reaches the host (requestFirst unless the host names another):
+// the page renders, then patches arrive keyed by element, and each event
+// gets its answer. When the plugin has a browser build, its worker takes
+// the page over once it renders the same tree: tabs, filters and paging
+// then run in the browser, reads come from the host as data, and writing
+// actions still go to the server. When the browser can't run the page, the
+// server takes it over; with the plugin's fallback off, the page says why
+// and stops.
 import { opsRefusal, refusal } from "./check.js";
+import { requestFirst } from "./requestfirst.js";
+import type {
+  Answer,
+  Connection,
+  Outgoing,
+  PageError,
+  Render,
+  Sink,
+  Transport,
+} from "./transport.js";
 import { apply, firstDifference } from "./tree.js";
-import type { Cells, Input, Node, Rendered, Reply, Value, WorkerOut } from "./wire.js";
+import type { Cells, Input, Node, Value, WorkerOut } from "./wire.js";
 import {
   BrowserFailure,
   failure,
@@ -20,22 +30,17 @@ import {
   type WorkerOptions,
 } from "./worker.js";
 
-// The host's routes, under a page's address (base):
-//   GET  base?<props>&lang=<lang>  renders the page from scratch: Rendered
-//   POST base/events               a message as a request: Reply
-//   WS   base/live                 the page socket: its first message is
-//                                  {token, page, lang, props}; then
-//                                  messages one way and Rendered or Reply
-//                                  the other
 export type ClientOptions = {
-  // base is the page's address on the host
-  base: string;
-  // page is the plugin's name of the page, which the worker opens
-  page: string;
-  props: Record<string, string>;
-  lang: string;
-  // token is the viewer's bearer token for the host, or null
+  // transport reaches the host: requestFirst({base, token}) unless set
+  transport?: Transport;
+  // base and token are requestFirst's, when transport isn't set: the
+  // page's address on the host, and the viewer's bearer token or null
+  base?: string;
   token?: () => string | null;
+  // page is the plugin's name of the page, which the worker opens
+  page?: string;
+  props?: Record<string, string>;
+  lang: string;
   // worker is where the host serves the worker; without it the page runs
   // on the server alone
   worker?: WorkerOptions;
@@ -71,9 +76,17 @@ export type PageState = {
   // the choices shown before their patch, by element key
   pressed: Record<string, number>;
   chosen: Record<string, { id: number; value: string }>;
+  // ended: why the host ended the page, which then stays failed; refused:
+  // why it refused the last event, when it gave a code
+  ended?: PageError;
+  refused?: PageError;
+  // reconnecting: the connection dropped after the page rendered, and the
+  // page renders anew once it is back
+  reconnecting?: boolean;
+  // extra are the last render's fields prx doesn't read, as the host sent
+  // them, such as where the plugin's own UI is served
+  extra?: Record<string, unknown>;
 };
-
-type Outgoing = Record<string, unknown> & { id?: number };
 
 // randomID is a random id; crypto.randomUUID needs a secure origin, which a
 // plain http address on a LAN isn't.
@@ -81,9 +94,6 @@ function randomID(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
-
-// The socket's close codes that end the page: no access, or no page.
-const final = new Set([4401, 4403, 4404]);
 
 export class PageClient {
   state: PageState = {
@@ -98,13 +108,14 @@ export class PageClient {
   };
 
   private readonly opts: ClientOptions;
+  private readonly transport: Transport;
+  private conn: Connection;
   private readonly listeners = new Set<(s: PageState) => void>();
   private gone = false;
-  private id = "";
-  private seq = 0;
-  private wait = 500;
-  private live = true;
-  private ws: WebSocket | null = null;
+  // rendered: the page drew once, so new props move it
+  private rendered = false;
+  // opened counts the connections the page opened
+  private opened = 0;
   private worker: PluginWorker | null = null;
   private readonly workerPage = randomID();
   private readonly writes = new Map<number, string>();
@@ -115,7 +126,6 @@ export class PageClient {
   private stopped = false;
   private readonly wholes = new Set<number>();
   private readonly moving = new Set<number>();
-  private readonly unsent: Outgoing[] = [];
   private readonly navs = new Set<number>();
   private readonly arrived = new Map<string, { value?: unknown; error?: string }>();
   private props: Record<string, string>;
@@ -126,12 +136,20 @@ export class PageClient {
 
   constructor(opts: ClientOptions) {
     this.opts = opts;
-    this.props = opts.props;
-    this.wanted = opts.props;
+    if (!opts.transport && opts.base === undefined)
+      throw new Error("PageClient needs a transport, or requestFirst's base");
+    this.transport =
+      opts.transport ??
+      requestFirst({ base: opts.base ?? "", ...(opts.token ? { token: opts.token } : {}) });
+    this.props = opts.props ?? {};
+    this.wanted = this.props;
     const again = opts.again ?? 4 * 60_000;
     if (again > 0)
       this.fresh = setInterval(() => this.out({ id: this.next++, again: true }), again);
-    void this.open();
+    this.conn = this.transport.open(this.sink(), {
+      props: this.props,
+      lang: opts.lang,
+    });
   }
 
   // subscribe hears every new state; it answers its own undoing.
@@ -141,7 +159,9 @@ export class PageClient {
   }
 
   // send sends what an element does, to the worker when it holds the page;
-  // it answers the event's id, or undefined when the page is stopped.
+  // it answers the event's id, or undefined when the page is stopped or
+  // ended, or its transport can't carry it now (socketFirst while the page
+  // opens again).
   send(key: string, action: string, value?: string, values?: Record<string, string>) {
     const n = this.next++;
     return this.event(n, { key, action, value, values }) ? n : undefined;
@@ -162,10 +182,17 @@ export class PageClient {
   }
 
   // setProps moves the open page to a new address: the worker renders it
-  // there, else the host renders it and patches.
+  // there, else the host renders it and patches; a transport that can't
+  // move a page (socketFirst) opens it again there.
   setProps(to: Record<string, string>) {
     this.wanted = to;
-    if (!this.id || this.gone || this.stopped || JSON.stringify(to) === JSON.stringify(this.props))
+    if (
+      !this.rendered ||
+      this.gone ||
+      this.stopped ||
+      this.state.ended ||
+      JSON.stringify(to) === JSON.stringify(this.props)
+    )
       return;
     this.props = to;
     const n = this.next++;
@@ -177,16 +204,59 @@ export class PageClient {
       return;
     }
     this.set({ stale: true });
-    this.out({ id: n, type: "props", props: to });
+    if (this.transport.moves) {
+      this.out({ id: n, type: "props", props: to });
+      return;
+    }
+    // the transport can't move the page: it opens again at the new props
+    this.conn.close();
+    this.rendered = false;
+    this.conn = this.transport.open(this.sink(), { props: to, lang: this.opts.lang });
   }
 
   close() {
     this.gone = true;
     clearInterval(this.fresh);
     this.drop();
-    this.ws?.close();
-    this.ws = null;
+    this.conn.close();
     this.listeners.clear();
+  }
+
+  // sink hears the connection about to open: once the page opens again
+  // on another, what the old one says is dropped.
+  private sink(): Sink {
+    const opened = ++this.opened;
+    const current = () => !this.gone && opened === this.opened;
+    return {
+      render: (r) => {
+        if (!current()) return;
+        if (this.worker) {
+          this.drop();
+          this.tried = false;
+        }
+        this.show(r);
+      },
+      answer: (a) => {
+        if (!current()) return;
+        if (a.type === "data") this.answered(a.id ?? "", a.value, a.error);
+        else this.onReply(a);
+      },
+      failed: () => {
+        if (current()) this.set({ failed: true, stale: false });
+      },
+      lost: (afresh) => {
+        if (!current()) return;
+        // no answer comes for what was sent on it
+        this.settle();
+        if (afresh) this.set({ stale: true, reconnecting: this.rendered });
+      },
+      end: (e) => {
+        if (!current()) return;
+        this.settle();
+        clearInterval(this.fresh);
+        this.set({ ended: e, failed: true, stale: false, going: false, reconnecting: false });
+      },
+    };
   }
 
   private set(p: Partial<PageState>) {
@@ -195,8 +265,7 @@ export class PageClient {
   }
 
   private headers(): Record<string, string> {
-    const t = this.opts.token?.();
-    return t ? { Authorization: `Bearer ${t}` } : {};
+    return this.conn.headers?.() ?? {};
   }
 
   private log(what: string, detail?: Record<string, unknown>) {
@@ -280,7 +349,7 @@ export class PageClient {
       return;
     }
     this.stopped = true;
-    this.ws?.close();
+    this.conn.close();
     clearInterval(this.fresh);
     this.set({ broken: { stage: e.stage, detail, later } });
   }
@@ -333,9 +402,19 @@ export class PageClient {
 
   // takeOver starts the plugin's worker on the server's render and hands
   // it the page once it renders the same tree.
-  private async takeOver(r: Rendered) {
+  private async takeOver(r: Render) {
     const opts = this.opts.worker;
-    if (!opts || !r.wasm || !r.env || this.worker || this.tried || this.gaveUp) return;
+    const page = this.opts.page;
+    if (
+      !opts ||
+      page === undefined ||
+      !r.wasm ||
+      !r.env ||
+      this.worker ||
+      this.tried ||
+      this.gaveUp
+    )
+      return;
     this.tried = true;
     let w: PluginWorker;
     try {
@@ -354,7 +433,7 @@ export class PageClient {
       o = await w.call({
         op: "start",
         page_id: this.workerPage,
-        page: this.opts.page,
+        page,
         env: r.env,
         cells: this.state.cells,
         data: r.data ?? {},
@@ -386,20 +465,22 @@ export class PageClient {
     );
     this.fromWorker({ ...o, tree: undefined });
     this.set({ local: true });
-    this.log("takeover", { page: this.opts.page });
+    this.log("takeover", { page });
   }
 
-  private show(r: Rendered) {
+  private show(r: Render) {
     if (!this.tried && r.fallback !== undefined) this.fallback = r.fallback;
-    this.id = r.page;
-    this.seq = r.seq;
-    this.live = r.live !== false;
+    this.rendered = true;
     this.set({
       tree: r.tree,
       cells: r.cells ?? {},
       note: r.note ?? "",
       failed: false,
       stale: false,
+      notice: undefined,
+      refused: undefined,
+      reconnecting: false,
+      extra: r.extra,
       ...(r.messages ? { messages: r.messages } : {}),
     });
     this.settle();
@@ -411,36 +492,25 @@ export class PageClient {
   // onReply takes the host's answer to a message, or a patch it pushed: in
   // the worker's hands, the server's cells and reads go to the worker,
   // which renders; otherwise the patch applies here.
-  private onReply(r: Reply) {
-    if (r.type === "data") {
-      this.answered(r.id ?? "", r.value, r.error);
-      return;
-    }
+  private onReply(r: Answer) {
     const write = r.event !== undefined ? this.writes.get(r.event) : undefined;
     if (r.event !== undefined) this.writes.delete(r.event);
-    if (r.seq) {
-      // a patch out of order means one was lost: render from scratch
-      if (r.seq !== this.seq + 1 || !this.state.tree) {
-        this.id = "";
-        this.ws?.close();
-        return;
-      }
-      this.seq = r.seq;
+    const tree = this.state.tree;
+    if (r.ops && tree) {
       if (this.worker) {
         const cells: Record<string, unknown> = {};
-        for (const o of r.ops ?? [])
-          if (o.op === "cell" && o.id && o.v !== undefined) cells[o.id] = o.v;
+        for (const o of r.ops) if (o.op === "cell" && o.id && o.v !== undefined) cells[o.id] = o.v;
         if (Object.keys(cells).length)
           this.inWorker({ op: "cells", page_id: this.workerPage, cells });
         for (const [k, v] of Object.entries(r.data ?? {})) this.answered(k, v);
       } else {
         // a whole render brings every cell
         const whole = r.event !== undefined && this.wholes.delete(r.event);
-        this.draw(apply(this.state.tree, whole ? {} : this.state.cells, r.ops ?? []));
+        this.draw(apply(tree, whole ? {} : this.state.cells, r.ops));
       }
     }
     if (write && this.worker) {
-      const problem = r.type === "patch" ? undefined : (r.text ?? { v: r.message ?? "" });
+      const problem = r.type === "patch" ? undefined : (r.text ?? { v: "" });
       const event = r.event;
       this.inWorker({ op: "settle", page_id: this.workerPage, action: write, problem }, () => {
         if (event) this.settle(event);
@@ -449,35 +519,18 @@ export class PageClient {
     }
     if (r.event && this.navs.has(r.event)) this.set({ stale: false });
     if (r.event) this.settle(r.event);
-    this.set({ notice: r.type === "patch" ? undefined : (r.text ?? { v: r.message ?? "" }) });
+    this.set({
+      notice: r.type === "patch" ? undefined : r.text,
+      refused: r.code ? { code: r.code } : undefined,
+    });
   }
 
-  // out sends a message over the socket, or, with live updates off, as a
-  // request whose answer is the reply. A read always goes as a request:
-  // its answer is data, never a patch, so it keeps no order with the
-  // socket's.
+  // out sends a message through the transport. A read it doesn't carry
+  // fails, so the worker asks no more for it.
   private out(m: Outgoing) {
-    if (this.stopped || this.gone) return;
-    if (!this.live || m.type === "read") {
-      const { need, ...msg } = m;
-      void fetch(`${this.opts.base}/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...this.headers() },
-        body: JSON.stringify({ ...msg, page: this.id }),
-      })
-        .then((res) => (res.ok ? (res.json() as Promise<Reply>) : null))
-        .catch(() => null)
-        .then((r) => {
-          // a read with no answer fails, so the worker asks no more for it
-          if (!r && typeof need === "string" && !this.gone)
-            this.answered(need, undefined, "unanswered");
-          if (r && !this.gone && (r.type !== "patch" || r.seq || r.event)) this.onReply(r);
-        });
-      return;
-    }
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
-    // a socket on its way, or coming back, takes it once open
-    else if (this.unsent.push(m) > 100) this.unsent.shift();
+    if (this.stopped || this.gone || this.state.ended) return;
+    if (!this.conn.send(m) && m.type === "read" && typeof m.need === "string")
+      this.answered(m.need, undefined, "unanswered");
   }
 
   // event sends a person's event: to the worker when it holds the page.
@@ -495,65 +548,7 @@ export class PageClient {
       );
       return true;
     }
-    if (this.stopped) return false;
-    this.out({ id: n, ...e });
-    return true;
-  }
-
-  private connect() {
-    if (this.gone || !this.live || this.stopped) return;
-    const u = new URL(`${this.opts.base}/live`, location.href);
-    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-    const sock = new WebSocket(u.href);
-    this.ws = sock;
-    sock.onopen = () => {
-      this.wait = 500;
-      sock.send(
-        JSON.stringify({
-          token: this.opts.token?.() ?? null,
-          page: this.id,
-          lang: this.opts.lang,
-          props: this.props,
-        }),
-      );
-      for (const m of this.unsent.splice(0)) sock.send(JSON.stringify(m));
-    };
-    sock.onmessage = (m) => {
-      const msg = JSON.parse(String(m.data)) as Rendered | Reply;
-      if (msg.type === "render") {
-        if (this.worker) {
-          this.drop();
-          this.tried = false;
-        }
-        this.show(msg as Rendered);
-        return;
-      }
-      this.onReply(msg as Reply);
-    };
-    sock.onclose = (e) => {
-      if (this.ws === sock) this.ws = null;
-      // no reply comes for what was sent on it
-      if (this.gone) return;
-      this.settle();
-      if (final.has(e.code)) {
-        this.set({ failed: true });
-        return;
-      }
-      setTimeout(() => this.connect(), this.wait);
-      this.wait = Math.min(this.wait * 2, 15_000);
-    };
-  }
-
-  private async open() {
-    const q = new URLSearchParams({ ...this.props, lang: this.opts.lang });
-    try {
-      const r = await fetch(`${this.opts.base}?${q}`, { headers: this.headers() });
-      if (this.gone) return;
-      if (!r.ok) throw new Error(String(r.status));
-      this.show((await r.json()) as Rendered);
-    } catch {
-      if (!this.gone) this.set({ failed: true, stale: false });
-    }
-    this.connect();
+    if (this.stopped || this.gone || this.state.ended) return false;
+    return this.conn.send({ id: n, ...e });
   }
 }

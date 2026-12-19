@@ -1,0 +1,425 @@
+// The transports' conformance: the same page, its events and its ends,
+// against a fake host of each wire, so a host sees one PageClient whichever
+// it speaks.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PageClient } from "../src/client.js";
+import { requestFirst } from "../src/requestfirst.js";
+import { socketFirst } from "../src/socketfirst.js";
+import type { PageErrorCode } from "../src/transport.js";
+import type { Node, Op, Value } from "../src/wire.js";
+import { FakeSocket, tick } from "./fakes.js";
+
+const tree: Node = {
+  k: "root",
+  t: "stack",
+  c: [
+    { k: "root/n", t: "text", p: { text: { cell: "n" } } },
+    { k: "root/add", t: "button", p: { text: { key: "add" }, on: "@click" } },
+  ],
+};
+
+const bump: Op[] = [{ op: "cell", id: "n", v: 1 }];
+
+// FakeHost is a host of one wire, as the page's client meets it.
+type FakeHost = {
+  open(): PageClient;
+  // ready brings the page to its first render on an open socket
+  ready(c: PageClient): Promise<void>;
+  // events are the person's events the host got, on every socket
+  events(): Record<string, unknown>[];
+  patch(event: number | undefined, ops: Op[]): void;
+  problem(event: number, text: Value): void;
+  refuse(event: number): void;
+  end(code: PageErrorCode): void;
+  // drop closes the connection as a network does, and back answers the
+  // page's new socket as the host does
+  drop(): void;
+  back(): void;
+  // refuseFirst makes the host refuse the page before it opens, for why
+  refuseFirst(why: PageErrorCode): void;
+  // opened brings a page whose host refuses it to its end
+  opened(c: PageClient): Promise<void>;
+};
+
+const last = () => {
+  const s = FakeSocket.all.at(-1);
+  if (!s) throw new Error("no socket");
+  return s;
+};
+
+const closeCodes: Partial<Record<PageErrorCode, number>> = {
+  signed_out: 4401,
+  forbidden: 4403,
+  gone: 4404,
+};
+const statuses: Partial<Record<PageErrorCode, number>> = {
+  signed_out: 401,
+  forbidden: 403,
+  gone: 404,
+};
+
+// requestFirstHost answers the first render by request, then patches in
+// order (seq) on the socket the token opens; it ends a page by close code.
+function requestFirstHost(): FakeHost {
+  let seq = 1;
+  let status = 200;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (!url.startsWith("/x/pages/p?")) return new Response("", { status: 404 });
+      if (status !== 200) return new Response("", { status });
+      return Response.json({
+        page: "open-1",
+        seq: 1,
+        tree,
+        cells: { n: 0 },
+        messages: { add: "Add" },
+      });
+    }),
+  );
+  return {
+    open: () =>
+      new PageClient({
+        base: "/x/pages/p",
+        page: "p",
+        props: { repo: "shop" },
+        lang: "en",
+        token: () => "tok",
+        again: 0,
+      }),
+    ready: async (c) => {
+      await vi.waitFor(() => expect(c.state.tree && FakeSocket.all.length).toBeTruthy());
+      last().open();
+    },
+    events: () =>
+      FakeSocket.all.flatMap((s) => s.sent as Record<string, unknown>[]).filter((m) => m.key),
+    patch: (event, ops) => last().push({ type: "patch", seq: ++seq, event, ops }),
+    problem: (event, text) => last().push({ type: "problem", seq: ++seq, event, ops: [], text }),
+    refuse: (event) => last().push({ type: "refused", event, message: "no" }),
+    end: (code) => last().close(closeCodes[code] ?? 1011),
+    drop: () => last().close(1006),
+    back: () => last().open(),
+    refuseFirst: (why) => {
+      status = statuses[why] ?? 500;
+    },
+    opened: async () => {
+      await tick();
+      await tick();
+    },
+  };
+}
+
+// socketFirstHost draws the page as its socket's first message, answers
+// events by id, and ends a page with an error message, then a close.
+function socketFirstHost(probe = vi.fn(async (): Promise<PageErrorCode> => "gone")): FakeHost {
+  const render = () =>
+    last().push({
+      type: "render",
+      tree,
+      cells: { n: 0 },
+      messages: { add: "Add" },
+      ui: { place: "frame" },
+    });
+  return {
+    open: () =>
+      new PageClient({
+        transport: socketFirst({ url: "/api/pages/p/live?lang=en", credentials: "cookie", probe }),
+        lang: "en",
+        again: 0,
+      }),
+    ready: async () => {
+      last().open();
+      render();
+    },
+    events: () => FakeSocket.all.flatMap((s) => s.sent as Record<string, unknown>[]),
+    patch: (event, ops) =>
+      last().push({ type: "patch", ...(event !== undefined ? { id: event } : {}), ops }),
+    problem: (event, text) => last().push({ type: "problem", id: event, problem: text }),
+    refuse: (event) =>
+      last().push({ type: "refused", id: event, code: "forbidden", message: "No access." }),
+    end: (code) => {
+      last().push({ type: "error", code, message: "Ended." });
+      last().close(1000);
+    },
+    drop: () => last().close(1006),
+    back: () => {
+      last().open();
+      render();
+    },
+    refuseFirst: (why) => {
+      probe.mockImplementation(async () => why);
+    },
+    opened: async () => {
+      vi.useFakeTimers();
+      // the host refuses each upgrade; the browser says only 1006
+      for (let i = 0; i < 3; i++) {
+        last().close(1006);
+        await vi.advanceTimersByTimeAsync(16_000);
+      }
+      vi.useRealTimers();
+      await tick();
+    },
+  };
+}
+
+beforeEach(() => {
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const hosts: [string, () => FakeHost][] = [
+  ["requestFirst", requestFirstHost],
+  ["socketFirst", () => socketFirstHost()],
+];
+
+describe.each(hosts)("%s", (_, make) => {
+  it("draws the first render", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    expect(c.state.tree).toEqual(tree);
+    expect(c.state.cells).toEqual({ n: 0 });
+    expect(c.state.messages).toEqual({ add: "Add" });
+    expect(c.state).toMatchObject({ failed: false, stale: false });
+    expect(c.state.ended).toBeUndefined();
+    c.close();
+  });
+
+  it("sends an event, shows it pending, and settles it with its patch", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    const id = c.press("root/add", "@click");
+    expect(id).toBeTypeOf("number");
+    expect(c.state.pressed).toEqual({ "root/add": id });
+    expect(host.events().at(-1)).toEqual({ id, key: "root/add", action: "@click" });
+    host.patch(id, bump);
+    expect(c.state.cells).toEqual({ n: 1 });
+    expect(c.state.pressed).toEqual({});
+    c.close();
+  });
+
+  it("applies a change the host pushes", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    host.patch(undefined, bump);
+    expect(c.state.cells).toEqual({ n: 1 });
+    c.close();
+  });
+
+  it("says the plugin's refusal and keeps the page", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    const id = c.press("root/add", "@click") ?? 0;
+    host.problem(id, { key: "full" });
+    expect(c.state.notice).toEqual({ key: "full" });
+    expect(c.state.pressed).toEqual({});
+    expect(c.state.ended).toBeUndefined();
+    host.patch(c.press("root/add", "@click"), bump);
+    expect(c.state.notice).toBeUndefined();
+    c.close();
+  });
+
+  it("settles an event the host refused and keeps the page", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    const id = c.press("root/add", "@click") ?? 0;
+    host.refuse(id);
+    expect(c.state.pressed).toEqual({});
+    expect(c.state.ended).toBeUndefined();
+    expect(c.state.failed).toBe(false);
+    c.close();
+  });
+
+  it.each(["signed_out", "forbidden", "gone"] as const)(
+    "ends the page as %s, and opens it no more",
+    async (code) => {
+      const host = make();
+      const c = host.open();
+      await host.ready(c);
+      const id = c.press("root/add", "@click");
+      const sockets = FakeSocket.all.length;
+      host.end(code);
+      expect(c.state.ended?.code).toBe(code);
+      expect(c.state.failed).toBe(true);
+      expect(c.state.pressed).toEqual({});
+      expect(id).toBeTypeOf("number");
+      expect(c.press("root/add", "@click")).toBeUndefined();
+      await new Promise((r) => setTimeout(r, 700));
+      expect(FakeSocket.all).toHaveLength(sockets);
+      c.close();
+    },
+  );
+
+  it("opens the page again when the connection drops", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    c.press("root/add", "@click");
+    vi.useFakeTimers();
+    const sockets = FakeSocket.all.length;
+    host.drop();
+    expect(c.state.pressed).toEqual({});
+    await vi.advanceTimersByTimeAsync(600);
+    expect(FakeSocket.all).toHaveLength(sockets + 1);
+    host.back();
+    expect(c.state.reconnecting).toBeFalsy();
+    expect(c.state.tree).toEqual(tree);
+    const id = c.press("root/add", "@click");
+    expect(host.events().at(-1)).toMatchObject({ id, key: "root/add" });
+    c.close();
+  });
+
+  it.each(["signed_out", "gone"] as const)(
+    "ends as %s a page the host refuses before it opens",
+    async (why) => {
+      const host = make();
+      host.refuseFirst(why);
+      const c = host.open();
+      await host.opened(c);
+      expect(c.state.ended?.code).toBe(why);
+      expect(c.state.failed).toBe(true);
+      c.close();
+    },
+  );
+});
+
+describe("socketFirst", () => {
+  it("opens the socket at its address with nothing sent first, and keeps the render's extra", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    expect(last().url).toMatch(/^ws:\/\/[^/]+\/api\/pages\/p\/live\?lang=en$/);
+    await host.ready(c);
+    expect(last().sent).toEqual([]);
+    expect(c.state.extra).toEqual({ ui: { place: "frame" } });
+    c.close();
+  });
+
+  it("sends no event before the render, nor while the page opens again", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    last().open();
+    expect(c.send("root/add", "@click")).toBeUndefined();
+    last().push({ type: "render", tree, cells: {} });
+    expect(c.send("root/add", "@click")).toBeTypeOf("number");
+    host.drop();
+    expect(c.state.reconnecting).toBe(true);
+    expect(c.state.stale).toBe(true);
+    expect(c.send("root/add", "@click")).toBeUndefined();
+    c.close();
+  });
+
+  it("says the host's refusal by its code", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    host.refuse(c.press("root/add", "@click") ?? 0);
+    expect(c.state.refused).toEqual({ code: "forbidden" });
+    expect(c.state.notice).toBeUndefined();
+    host.patch(c.press("root/add", "@click"), bump);
+    expect(c.state.refused).toBeUndefined();
+    c.close();
+  });
+
+  it("reads a code it doesn't know as failed, with the host's words for a log", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    last().push({ type: "error", code: "melted", message: "The plugin stopped." });
+    expect(c.state.ended).toEqual({ code: "failed", message: "The plugin stopped." });
+    c.close();
+  });
+
+  it("sends neither a render again nor the client's own messages", async () => {
+    const host = socketFirstHost();
+    const c = new PageClient({
+      transport: socketFirst({ url: "/live", credentials: "cookie" }),
+      lang: "en",
+      again: 5,
+    });
+    await host.ready(c);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(last().sent).toEqual([]);
+    c.close();
+  });
+
+  it("opens the page again at new props, at the address they make", async () => {
+    const c = new PageClient({
+      transport: socketFirst({
+        url: ({ props, lang }) => `/live?${new URLSearchParams({ ...props, lang })}`,
+        credentials: "cookie",
+      }),
+      props: { repo: "shop" },
+      lang: "en",
+      again: 0,
+    });
+    const first = last();
+    first.open();
+    first.push({ type: "render", tree, cells: { n: 0 } });
+    expect(first.url).toMatch(/\/live\?repo=shop&lang=en$/);
+    c.setProps({ repo: "docs" });
+    expect(c.state.going).toBe(true);
+    expect(first.readyState).toBe(3);
+    const next = last();
+    expect(next.url).toMatch(/\/live\?repo=docs&lang=en$/);
+    // the old socket's words are no longer the page's
+    first.push({ type: "patch", ops: bump });
+    expect(c.state.cells).toEqual({ n: 0 });
+    next.open();
+    next.push({ type: "render", tree, cells: { n: 7 } });
+    expect(c.state).toMatchObject({ going: false, stale: false, cells: { n: 7 } });
+    c.close();
+  });
+
+  it("ends as failed when it has no probe", async () => {
+    const c = new PageClient({
+      transport: socketFirst({ url: "/live", credentials: "cookie", tries: 1 }),
+      lang: "en",
+      again: 0,
+    });
+    last().close(1006);
+    await tick();
+    expect(c.state.ended).toEqual({ code: "failed" });
+    c.close();
+  });
+});
+
+describe("requestFirst", () => {
+  it("ends the page on an error message too", async () => {
+    const host = requestFirstHost();
+    const c = new PageClient({
+      transport: requestFirst({ base: "/x/pages/p" }),
+      lang: "en",
+      again: 0,
+    });
+    await host.ready(c);
+    last().push({ type: "error", code: "gone" });
+    expect(c.state.ended).toEqual({ code: "gone" });
+    c.close();
+  });
+
+  it("keeps the events sent while the socket opens again, for the new one", async () => {
+    const host = requestFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    vi.useFakeTimers();
+    host.drop();
+    const id = c.send("root/add", "@click");
+    expect(id).toBeTypeOf("number");
+    await vi.advanceTimersByTimeAsync(600);
+    host.back();
+    expect(last().sent).toEqual([
+      { token: "tok", page: "open-1", lang: "en", props: { repo: "shop" } },
+      { id, key: "root/add", action: "@click" },
+    ]);
+    c.close();
+  });
+});

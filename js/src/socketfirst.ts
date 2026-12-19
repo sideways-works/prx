@@ -1,0 +1,183 @@
+// socketFirst: one WebSocket per open page, which the browser opens with
+// its cookies, so nothing is sent first and no token reaches the page. The
+// host draws the page first: its first message is the render. Then each
+// event is answered by its id, and changes the host's server runs arrive
+// as patches with none. Its messages:
+//   {type: "render", tree, cells, messages, ...}  the page, from scratch
+//   {type: "patch", id?, ops}                    an event's change, or a push
+//   {type: "problem", id?, problem, ops?}        the plugin's own refusal
+//   {type: "refused", id, code}                  refused before the plugin ran
+//   {type: "error", code, message?}              the page ends; the host closes
+// A close with 4401, 4403 or 4404 ends the page too. Any other close
+// opens the page again, and the host renders it anew. A host that refuses
+// the upgrade (401, 403, 404) is a close the browser hides the status of:
+// after a few closes before the host said anything, probe says why.
+// It carries a person's events alone: no props (a new place opens the page
+// again), no render again, no worker's reads or cells.
+import {
+  type Connection,
+  closeError,
+  isEvent,
+  type Opening,
+  type Outgoing,
+  type PageErrorCode,
+  pageErrorCode,
+  type Sink,
+  type Transport,
+  toRender,
+  wsURL,
+} from "./transport.js";
+import type { Op, Value } from "./wire.js";
+
+export type SocketFirstOptions = {
+  // url is the page socket's address, or makes it from where the page
+  // opens; a relative address resolves against the document's
+  url: string | ((at: Opening) => string);
+  // credentials say how the host knows the viewer: "cookie", the cookies
+  // the browser sends with the upgrade (the host checks its Origin)
+  credentials: "cookie";
+  // probe says why the host refused the socket before it said anything,
+  // such as "signed_out" when the viewer's session ended, or "gone";
+  // without it the page ends as "failed"
+  probe?: () => Promise<PageErrorCode>;
+  // tries is how many closes in a row, before the host said anything,
+  // the page takes before it probes; 3 unless set
+  tries?: number;
+  // socket makes the WebSocket; the browser's by default
+  socket?: (url: string) => WebSocket;
+};
+
+// socketFirst reaches a page over a socket the browser's cookies open.
+export function socketFirst(opts: SocketFirstOptions): Transport {
+  return { moves: false, open: (sink, at) => new SocketFirst(opts, sink, at) };
+}
+
+type Message = {
+  type?: unknown;
+  id?: unknown;
+  ops?: Op[];
+  problem?: Value;
+  code?: unknown;
+  message?: unknown;
+};
+
+const firstWait = 500;
+const longestWait = 15_000;
+
+class SocketFirst implements Connection {
+  private ws: WebSocket | null = null;
+  private done = false;
+  // drawn: this socket brought the page's render, so events may go
+  private drawn = false;
+  private early = 0;
+  private wait = firstWait;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly opts: SocketFirstOptions,
+    private readonly sink: Sink,
+    private readonly at: Opening,
+  ) {
+    this.connect();
+  }
+
+  // send sends a person's event once the page rendered on this socket; it
+  // takes nothing else, and nothing while the page opens again.
+  send(m: Outgoing): boolean {
+    const ws = this.ws;
+    if (this.done || !ws || ws.readyState !== WebSocket.OPEN || !this.drawn || !isEvent(m))
+      return false;
+    const { id, key, action, value, values } = m;
+    ws.send(JSON.stringify({ id, key, action, value, values }));
+    return true;
+  }
+
+  close() {
+    this.done = true;
+    clearTimeout(this.retry);
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
+  }
+
+  private end(code: PageErrorCode, message?: string) {
+    if (this.done) return;
+    this.close();
+    this.sink.end(message ? { code, message } : { code });
+  }
+
+  private receive(m: Message) {
+    const event = typeof m.id === "number" ? m.id : undefined;
+    const id = event !== undefined ? { event } : {};
+    switch (m.type) {
+      case "render":
+        this.drawn = true;
+        this.sink.render(toRender(m as Record<string, unknown>));
+        return;
+      case "patch":
+        if (this.drawn) this.sink.answer({ type: "patch", ...id, ops: m.ops ?? [] });
+        return;
+      case "problem":
+        this.sink.answer({
+          type: "problem",
+          ...id,
+          ...(this.drawn && m.ops ? { ops: m.ops } : {}),
+          text: m.problem ?? { v: "" },
+        });
+        return;
+      case "refused":
+        this.sink.answer({ type: "refused", ...id, code: pageErrorCode(m.code) });
+        return;
+      case "error":
+        this.end(pageErrorCode(m.code), typeof m.message === "string" ? m.message : undefined);
+        return;
+    }
+  }
+
+  private connect() {
+    if (this.done) return;
+    const url = typeof this.opts.url === "function" ? this.opts.url(this.at) : this.opts.url;
+    const make = this.opts.socket ?? ((u: string) => new WebSocket(u));
+    const sock = make(wsURL(url));
+    this.ws = sock;
+    this.drawn = false;
+    let heard = false;
+    sock.onmessage = (e) => {
+      if (this.ws !== sock || this.done) return;
+      heard = true;
+      this.early = 0;
+      this.wait = firstWait;
+      let m: Message;
+      try {
+        m = JSON.parse(String(e.data)) as Message;
+      } catch {
+        return;
+      }
+      if (m && typeof m === "object") this.receive(m);
+    };
+    sock.onclose = (e) => {
+      if (this.ws !== sock || this.done) return;
+      this.ws = null;
+      const ended = closeError(e.code, e.reason);
+      if (ended) {
+        this.end(ended.code, ended.message);
+        return;
+      }
+      // the browser hides why a host refused the upgrade: after a few
+      // closes before it said anything, ask
+      if (!heard && ++this.early >= (this.opts.tries ?? 3)) {
+        const probe = this.opts.probe ?? (async () => "failed" as const);
+        void probe().then(
+          (why) => this.end(why),
+          () => this.end("failed"),
+        );
+        return;
+      }
+      // the node went away, or the connection dropped: the page opens
+      // again, afresh, wherever the host serves it
+      this.sink.lost(true);
+      this.retry = setTimeout(() => this.connect(), this.wait);
+      this.wait = Math.min(this.wait * 2, longestWait);
+    };
+  }
+}
