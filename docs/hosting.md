@@ -87,6 +87,16 @@ where its process runs, and what its code may do in the browser.
   `InFrame` for `plugmanifest.OwnBundle` and `plugmanifest.OwnElement`
   always, and for `plugmanifest.OwnModule` unless both switches hold.
 
+  The kind follows where the element's code comes from, not where it
+  mounts. An element the bundle defines (`ui.elements`) is `OwnElement`,
+  in a described page or at a point. An element of the module
+  (`ui.module`) is `OwnModule` wherever the host mounts it: embedded in a
+  described page (`prx.Embed`), at one of its points as a panel, or at a
+  point as a page of its own (such as under `nav`). Trusted, the host
+  mounts it in its page at any of these, inside its border with the
+  plugin's name; untrusted, it frames it on the plugin's UI origin and
+  hands it the point's props as attributes, by message.
+
 ## Pins
 
 - A plugin MUST be pinned to exact bytes: a commit, a zip, or a release,
@@ -310,8 +320,9 @@ and the host logs which check refused it.
 - A page asks to be rendered again from its state (`{"again": true}`)
   every four minutes, which reads anew and refreshes signed links. A host
   MUST answer it with a `ui` call from the cells it holds.
-- Every patch MUST carry a `seq`, one past the last the page got, over
-  every transport, socket-first included. A client that sees a gap, a
+- Every patch, and every answer that carries ops, MUST carry a `seq`,
+  one past the last the page got, over every transport, socket-first
+  included. A client that sees a gap, a
   closed connection, or a host that doesn't hold its page MUST render the
   page from scratch. A host asked about a page it doesn't
   hold MUST render it from scratch for that viewer, never answer from
@@ -626,7 +637,9 @@ The frame reaches its own UI origin (`connect-src`) and nothing else, so
 that origin MUST be safe to reach. A host MUST keep it so:
 
 - one origin per plugin pin, never shared with another plugin, another
-  pin of the same plugin, the host or anything else;
+  pin of the same plugin, the host or anything else: a host name of its
+  own, with a label that starts the bundle's digest (32 hex digits or
+  more), so an address on it can't reach another pin's files;
 - it serves only the pinned bundle's listed files and module, each from
   the verified release's bytes, by checksum, and the frame document;
 - `GET` and `HEAD` alone: every other method is refused (405), and
@@ -708,7 +721,9 @@ The host MUST serve the bundle:
 
 - on the plugin's UI origin (see "The plugin's UI origin"), under an
   address of its digest (`bundle.Digest()`), such as
-  `https://<digest>.plugins.example.com/`. A new release is a new
+  `https://<the digest's first 32 hex digits>.plugins.example.com/` (a
+  host name's label holds at most 63 characters, the digest 64). A new
+  release is a new
   address, so every answer is `Cache-Control: public, max-age=31536000,
   immutable`;
 - the listed files alone, from the verified release's bytes, each with the
