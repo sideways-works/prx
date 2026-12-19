@@ -131,7 +131,9 @@ func (c *Client) Get(ctx context.Context, key string) (string, error) {
 (`hosttest.App`, run as `hosttest.Main`) whose pages use every element
 and every kind of event. A host installs that plugin the way it installs
 any other, with the files of `hosttest.Release()` in its release and
-`hosttest.ManifestUI()` in its manifest. It
+`hosttest.ManifestUI()` in its manifest. It approves the plugin's own
+code in the browser and grants it no trust (`hosttest.Approvals` looks at
+the unapproved and trusted plugin on its own). It
 grants `conformance:read` to both of the kit's viewers and
 `conformance:write` to the writer alone. Then it implements
 `hosttest.Host` over its own API and calls `hosttest.Run`:
@@ -160,10 +162,42 @@ The checks are:
   CORS, the frame document at its root, and no file the bundle doesn't
   list;
 - the plugin's own UI runs framed, sandboxed with `allow-scripts` and
-  without `allow-same-origin`, on an origin other than the page's: no
-  admin trusts the reference plugin.
+  without `allow-same-origin`, on an origin other than the page's: its
+  code approved, no admin trusts the reference plugin;
 - the plugin's own element mounted at its point gets the props it
-  declares and no other, and only a viewer with its access gets it.
+  declares and no other, and only a viewer with its access gets it;
+- host calls are answered as the viewer;
+- an event whose element or action isn't on the page as last drawn is
+  refused as `invalid` before the plugin sees it;
+- a refusal names its code (`prx.PageCode`), and the plugin's own refusal
+  carries its words and no code;
+- a tree that fails the host's checks (a link to a script's address, an
+  element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
+  and the page goes on.
+
+Four checks need an optional part of the host, and are skipped, saying
+so, when the host doesn't answer it:
+
+- `hosttest.Approvals`: own code draws a placeholder naming the plugin
+  until an admin approves it; the bundle stays framed, inside a border
+  naming the plugin, when the plugin is trusted; and a trusted module's
+  element at a point mounts in the page where the host offers trust,
+  framed where it doesn't;
+- `hosttest.Pins`: an event after the pin was removed ends the page as
+  `gone`;
+- `hosttest.Session`, on a page: an event after the viewer signed out
+  ends the page as `signed_out`;
+- `hosttest.UIRequests`: the plugin's UI origin takes `GET` and `HEAD`
+  alone (405 for the rest), answers 404 and never a redirect where it
+  serves nothing (a route's path, an `/api/…` path, another pin's
+  address), and sets no cookie and allows no credentials.
+
+The bundle is served, and framed, on an origin of its pin's own: a host
+name with a label that starts the bundle's digest, 32 hex digits or more
+(a label holds at most 63 characters).
+
+[Hosting](docs/hosting.md) is the contract these check, and lists what
+no kit can check.
 
 `hosttest`'s own test runs the kit against the smallest host there is, so
 a failure in your host points at your host.

@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sideways-works/prx"
@@ -26,18 +29,25 @@ var grants = map[hosttest.Viewer][]string{
 // kitHost is the smallest host there is: the plugin in the test's own
 // process, driven through plugin.Kit, its accesses checked as a host
 // checks them.
-type kitHost struct{}
+type kitHost struct {
+	// unpinned says an admin removed the plugin's pin
+	unpinned bool
+}
 
 type kitPage struct {
-	as    hosttest.Viewer
-	page  *plugin.KitPage
-	tree  prx.Node
-	takes []string
+	h      *kitHost
+	as     hosttest.Viewer
+	page   *plugin.KitPage
+	tree   prx.Node
+	takes  []string
+	access string
+	// out says the viewer signed out
+	out bool
 }
 
 func holds(as hosttest.Viewer, access string) bool { return slices.Contains(grants[as], access) }
 
-func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer, props map[string]string) (hosttest.Page, bool) {
+func (h *kitHost) Open(tb testing.TB, page string, as hosttest.Viewer, props map[string]string) (hosttest.Page, bool) {
 	tb.Helper()
 
 	host := plugin.HostFunc(func(c prx.HostCall) prx.HostAnswer {
@@ -72,7 +82,7 @@ func (kitHost) Open(tb testing.TB, page string, as hosttest.Viewer, props map[st
 		tb.Fatal(err)
 	}
 
-	return &kitPage{as: as, page: p, tree: p.Last.Tree, takes: takes}, true
+	return &kitPage{h: h, as: as, page: p, tree: p.Last.Tree, takes: takes, access: pages[i].Access}, true
 }
 
 // taken are the props of props a page takes, as a host passes them.
@@ -106,22 +116,98 @@ func (p *kitPage) Cell(id string) json.RawMessage { return p.page.State[id] }
 func (p *kitPage) Event(tb testing.TB, e prx.Input) hosttest.Outcome {
 	tb.Helper()
 
-	n := hosttest.Key(tb, p, e.Key)
-	if need := n.Props.Server[e.Action]; need != "" && !holds(p.as, need) {
-		return hosttest.Outcome{Refused: true}
+	switch {
+	case p.out:
+		return hosttest.Outcome{Refused: true, Code: prx.CodeSignedOut}
+	case p.h.unpinned:
+		return hosttest.Outcome{Refused: true, Code: prx.CodeGone}
+	case !holds(p.as, p.access):
+		return hosttest.Outcome{Refused: true, Code: prx.CodeForbidden}
 	}
+
+	n, ok := onPage(p.tree, e.Key)
+	if !ok || n.Props.On != e.Action {
+		return hosttest.Outcome{Refused: true, Code: prx.CodeInvalid}
+	}
+
+	if need := n.Props.Server[e.Action]; need != "" && !holds(p.as, need) {
+		return hosttest.Outcome{Refused: true, Code: prx.CodeForbidden}
+	}
+
+	before := *p.page
 
 	a, err := p.page.Event(tb.Context(), e)
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	if a.Tree.Type != "" {
-		p.tree = a.Tree
+	if a.Tree.Type == "" {
+		return hosttest.Outcome{Problem: a.Problem}
 	}
+
+	if err := keeps(tb, &a.Tree); err != nil {
+		*p.page = before
+
+		return hosttest.Outcome{Code: prx.CodeFailed}
+	}
+
+	p.tree = a.Tree
 
 	return hosttest.Outcome{Problem: a.Problem}
 }
+
+// SignOut ends the page's viewer's session.
+func (p *kitPage) SignOut(testing.TB) { p.out = true }
+
+// Unpin removes the plugin's pin until tb ends.
+func (h *kitHost) Unpin(tb testing.TB) {
+	tb.Helper()
+
+	h.unpinned = true
+
+	tb.Cleanup(func() { h.unpinned = false })
+}
+
+// onPage is the element of tree whose full key is key.
+func onPage(n prx.Node, key string) (prx.Node, bool) {
+	if n.Key == key {
+		return n, true
+	}
+
+	for _, c := range n.Children {
+		if f, ok := onPage(c, key); ok {
+			return f, true
+		}
+	}
+
+	return prx.Node{}, false
+}
+
+// keeps checks a tree as a host does before it keeps it.
+func keeps(tb testing.TB, tree *prx.Node) error {
+	tb.Helper()
+
+	if err := prx.Validate(tree); err != nil {
+		return err
+	}
+
+	if err := described(tb).CheckTree(tree); err != nil {
+		return err
+	}
+
+	raw, err := json.Marshal(tree)
+	if err != nil {
+		return fmt.Errorf("the tree: %w", err)
+	}
+
+	if len(raw) > prx.MaxTreeBytes {
+		return errTooLarge
+	}
+
+	return nil
+}
+
+var errTooLarge = errors.New("the tree is over prx.MaxTreeBytes")
 
 // described is the reference plugin's describe answer's ui, as a host
 // reads it.
@@ -154,7 +240,7 @@ func described(tb testing.TB) prx.Described {
 
 // Module serves the module describe names, from the release, checked as
 // a host checks it.
-func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
+func (*kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
 	tb.Helper()
 
 	if path != described(tb).Module || prx.CheckModule(hosttest.Release(), path) != nil {
@@ -171,27 +257,33 @@ func (kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
 
 // The kit passes against the smallest host, so a host that fails it
 // fails for what it does.
-func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, kitHost{}) }
+func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, &kitHost{}) }
 
 // The kit host's origins: its pages', and its plugins' own UI's.
 const (
 	pageOrigin = "https://forge.example"
-	uiOrigin   = "https://ui.forge-plugins.example"
+	// uiDomain holds each pin's own UI origin, named by its bundle's
+	// digest.
+	uiDomain = "forge-plugins.example"
 )
+
+// uiOrigin is the reference plugin's pin's own UI origin: a host name
+// label is at most 63 characters, so it holds the digest's first 32.
+func uiOrigin() string { return "https://" + hosttest.BundleDigest()[:32] + "." + uiDomain }
 
 // UI serves the bundle's listed files under its digest, each checked
 // against its listed digest as a host checks the release at install, and
 // the frame document at the bundle's root.
-func (kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
+func (*kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
 	tb.Helper()
 
 	header := http.Header{
-		"Content-Security-Policy":     {prx.FramePolicyFor(uiOrigin, pageOrigin)},
+		"Content-Security-Policy":     {prx.FramePolicyFor(uiOrigin(), pageOrigin)},
 		"X-Content-Type-Options":      {"nosniff"},
 		"Cache-Control":               {"public, max-age=31536000, immutable"},
 		"Access-Control-Allow-Origin": {"*"},
 	}
-	at := uiOrigin + "/" + hosttest.BundleDigest() + "/"
+	at := uiOrigin() + "/"
 
 	if p == "" {
 		header.Set("Content-Type", "text/html; charset=utf-8")
@@ -220,7 +312,7 @@ func (kitHost) UI(tb testing.TB, p string) (hosttest.Served, bool) {
 
 // Component mounts the element where describe's mount of it says, for a
 // viewer who holds its access, with the props the mount passes.
-func (kitHost) Component(tb testing.TB, tag string, as hosttest.Viewer, props map[string]string) (map[string]string, bool) {
+func (*kitHost) Component(tb testing.TB, tag string, as hosttest.Viewer, props map[string]string) (map[string]string, bool) {
 	tb.Helper()
 
 	d := described(tb)
@@ -236,10 +328,52 @@ func (kitHost) Component(tb testing.TB, tag string, as hosttest.Viewer, props ma
 }
 
 // Frame frames the plugin's UI: no admin trusts it.
-func (kitHost) Frame(testing.TB) hosttest.Frame {
+func (*kitHost) Frame(testing.TB) hosttest.Frame {
 	return hosttest.Frame{
 		PageOrigin: pageOrigin,
 		Sandbox:    "allow-scripts",
-		Src:        uiOrigin + "/" + hosttest.BundleDigest() + "/#prx-host=" + url.QueryEscape(pageOrigin),
+		Src:        uiOrigin() + "/#prx-host=" + url.QueryEscape(pageOrigin),
+		Label:      hosttest.Name,
 	}
+}
+
+// UIRequest answers GET and HEAD on the UI origin with what UI serves at
+// the address's path, 404 where it serves nothing, and refuses every other
+// method.
+func (h *kitHost) UIRequest(tb testing.TB, method, address string) (int, http.Header) {
+	tb.Helper()
+
+	if method != http.MethodGet && method != http.MethodHead {
+		return http.StatusMethodNotAllowed, http.Header{"Allow": {"GET, HEAD"}}
+	}
+
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme+"://"+u.Host != uiOrigin() {
+		return http.StatusNotFound, http.Header{}
+	}
+
+	r, ok := h.UI(tb, strings.TrimPrefix(u.Path, "/"))
+	if !ok {
+		return http.StatusNotFound, http.Header{}
+	}
+
+	return http.StatusOK, r.Header
+}
+
+// TrustedModule mounts the module's element in the page: the kit host
+// offers trust.
+func (*kitHost) TrustedModule(testing.TB) (hosttest.Frame, bool) {
+	return hosttest.Frame{PageOrigin: pageOrigin, InPage: true, Label: hosttest.Name}, true
+}
+
+// Unapproved draws a placeholder naming the plugin.
+func (*kitHost) Unapproved(testing.TB) hosttest.Frame {
+	return hosttest.Frame{PageOrigin: pageOrigin, Placeholder: true, Label: hosttest.Name}
+}
+
+// Trusted frames the bundle as when no admin trusts the plugin.
+func (h *kitHost) Trusted(tb testing.TB) hosttest.Frame {
+	tb.Helper()
+
+	return h.Frame(tb)
 }

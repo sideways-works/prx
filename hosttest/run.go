@@ -6,7 +6,9 @@ import (
 	"io/fs"
 	"maps"
 	"mime"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,10 +44,12 @@ type Host interface {
 	// host serves nothing there.
 	UI(tb testing.TB, path string) (r Served, ok bool)
 	// Frame says how the host mounts the reference plugin's own UI in a
-	// page, the plugin installed as any other, with no trust granted.
+	// page, the plugin installed as any other, its own code approved and
+	// no trust granted.
 	Frame(tb testing.TB) Frame
-	// Component mounts the plugin's own element tag at the point its
-	// mount names (describe's ui.mounts[].element), for as, at a point
+	// Component mounts the plugin's own element tag, its code approved,
+	// at the point its mount names (describe's ui.mounts[].element), for
+	// as, at a point
 	// that knows props, and answers the props the host hands the element
 	// there: as its frame's context props and as its fields. The host
 	// passes the props the element declares and drops the others. It
@@ -70,11 +74,56 @@ type Page interface {
 }
 
 // Outcome is how the host took an event: applied, refused before the
-// plugin ran it (the viewer lacks the access), or refused by the plugin
-// with its words.
+// plugin ran it (the viewer lacks the access, or the element or action
+// isn't on the page), refused by the plugin with its words, or failed.
+// Code is the code the host sent with a refusal or an end, empty when it
+// applied the event or the plugin refused it with its words.
 type Outcome struct {
 	Refused bool
 	Problem *prx.Value
+	Code    prx.PageCode
+}
+
+// The optional parts of a host. A check that needs one the host doesn't
+// answer is skipped, naming what it would check and the method.
+
+// Approvals is a host whose admins approve a plugin's own code in the
+// browser before it draws.
+type Approvals interface {
+	// Unapproved says how the host mounts the reference plugin's own UI
+	// while no admin has approved its code.
+	Unapproved(tb testing.TB) Frame
+	// Trusted says how the host mounts it with its code approved and the
+	// plugin trusted as far as the host trusts any plugin (approved alone,
+	// on a host that offers no trust).
+	Trusted(tb testing.TB) Frame
+	// TrustedModule says how the host mounts the reference plugin's
+	// module's element (describe's ui.module) at a point of its own, as a
+	// page or a panel, with its code approved and the plugin trusted as far
+	// as the host trusts any plugin, and whether the host offers trust.
+	TrustedModule(tb testing.TB) (f Frame, offered bool)
+}
+
+// Pins is a host whose admin removes a plugin's pin.
+type Pins interface {
+	// Unpin removes the reference plugin's pin, as an admin removing or
+	// replacing it does, and puts it back when tb ends.
+	Unpin(tb testing.TB)
+}
+
+// UIRequests is a host a test can send any request to on the plugin's UI
+// origin.
+type UIRequests interface {
+	// UIRequest sends method to address, a full address on the reference
+	// plugin's UI origin, following no redirect, and answers the status and
+	// header.
+	UIRequest(tb testing.TB, method, address string) (status int, header http.Header)
+}
+
+// Session is an open page whose viewer can be signed out.
+type Session interface {
+	// SignOut ends the session the page was opened with.
+	SignOut(tb testing.TB)
 }
 
 // Run runs every check against h.
@@ -94,6 +143,147 @@ func Run(t *testing.T, h Host) {
 	t.Run("the UI's bundle is served by digest, its listed files alone", func(t *testing.T) { bundleServed(h)(t) })
 	t.Run("a plugin's own UI runs framed on an origin of its own", func(t *testing.T) { framed(h)(t) })
 	t.Run("an element at a point gets the props it takes alone, with its access", func(t *testing.T) { component(h)(t) })
+	t.Run("host calls are answered as the viewer", asked(h))
+	t.Run("an event off the page is refused as invalid first", offPage(h))
+	t.Run("a refusal names its code", codes(h))
+	t.Run("a tree the checks refuse isn't kept", treeChecks(h))
+	t.Run("a removed pin ends the page as gone", unpinned(h))
+	t.Run("a signed-out viewer's page ends as signed_out", signedOut(h))
+	t.Run("own code waits for approval and stays framed when trusted", func(t *testing.T) { approvals(h)(t) })
+	t.Run("the UI origin serves files alone", func(t *testing.T) { originServesFiles(h)(t) })
+}
+
+// skip skips a check the host can't answer for want of an optional part.
+func skip(tb testing.TB, must, part string) {
+	tb.Helper()
+	tb.Skipf("unchecked: %s (the host doesn't answer hosttest.%s)", must, part)
+}
+
+func asked(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		yes, no := strconv.FormatBool(true), strconv.FormatBool(false)
+
+		for as, want := range map[Viewer][2]string{Reader: {yes, no}, Writer: {yes, yes}} {
+			p := open(t, h, PageAsks, as)
+			if r, w := plain(t, p, KeyHoldsRead), plain(t, p, KeyHoldsWrite); r != want[0] || w != want[1] {
+				t.Errorf("for %s the host answers read %s and write %s, want %s and %s", as, r, w, want[0], want[1])
+			}
+		}
+	}
+}
+
+func offPage(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Writer)
+		add := Key(t, p, KeyAdd)
+
+		for _, e := range []prx.Input{
+			{Key: add.Key + "-none", Action: add.Props.On},
+			{Key: add.Key, Action: "@change"},
+		} {
+			if o := p.Event(t, e); !o.Refused || o.Code != prx.CodeInvalid {
+				t.Errorf("an event %+v of no element on the page: %+v, want refused as %s", e, o, prx.CodeInvalid)
+			}
+		}
+
+		if got := count(t, p); got != 0 {
+			t.Errorf("an event off the page counted: %d", got)
+		}
+	}
+}
+
+func codes(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		if o := click(t, open(t, h, PageCounter, Reader), KeyAdd); o.Code != prx.CodeForbidden {
+			t.Errorf("a reader's add: %+v, want refused as %s", o, prx.CodeForbidden)
+		}
+
+		if o := click(t, open(t, h, PageCounter, Writer), KeyRefuse); o.Code != "" || o.Problem == nil {
+			t.Errorf("the plugin's refusal: %+v, want its words and no code", o)
+		}
+	}
+}
+
+func treeChecks(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageChecked, Reader)
+
+		for _, key := range []string{KeyBadLink, KeyTooLarge, KeyBadProp} {
+			if o := click(t, p, key); !o.Refused && o.Code == "" {
+				t.Errorf("%s: the host took a tree its checks refuse: %+v", key, o)
+			}
+
+			tree := p.Tree()
+			if _, ok := find(&tree, "bad"); ok {
+				t.Errorf("%s: the host keeps the refused tree", key)
+			}
+		}
+
+		if o := click(t, p, KeyGood); o.Refused || o.Code != "" {
+			t.Fatalf("a good event after the refused ones: %+v", o)
+		}
+
+		if got := plainCell(t, p, CellGood); got != "1" {
+			t.Errorf("after one good event the page counts %s", got)
+		}
+	}
+}
+
+func unpinned(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		pins, ok := h.(Pins)
+		if !ok {
+			skip(t, "a page event reads the pin anew, and a removed pin ends the page as gone", "Pins (Unpin)")
+		}
+
+		p := open(t, h, PageCounter, Writer)
+		pins.Unpin(t)
+
+		if o := click(t, p, KeyBump); o.Code != prx.CodeGone {
+			t.Errorf("an event after the pin went: %+v, want the page ended as %s", o, prx.CodeGone)
+		}
+	}
+}
+
+func signedOut(h Host) func(*testing.T) {
+	return func(t *testing.T) {
+		p := open(t, h, PageCounter, Writer)
+
+		s, ok := p.(Session)
+		if !ok {
+			skip(t, "a page event reads the session anew, and a page of a signed-out viewer ends as signed_out", "Session (SignOut), on a Page")
+		}
+
+		s.SignOut(t)
+
+		if o := click(t, p, KeyBump); o.Code != prx.CodeSignedOut {
+			t.Errorf("an event after the viewer signed out: %+v, want the page ended as %s", o, prx.CodeSignedOut)
+		}
+	}
+}
+
+// plain is the plain text of the element of p's tree whose key is key.
+func plain(t *testing.T, p Page, key string) string {
+	t.Helper()
+
+	n := Key(t, p, key)
+	if n.Props.Text == nil {
+		t.Fatalf("%s shows no text", key)
+	}
+
+	s, ok := n.Props.Text.Plain.(string)
+	if !ok {
+		t.Fatalf("%s shows %+v, want plain text", key, n.Props.Text)
+	}
+
+	return s
+}
+
+// plainCell is a cell's value as JSON.
+func plainCell(t *testing.T, p Page, id string) string {
+	t.Helper()
+
+	return string(p.Cell(id))
 }
 
 func component(h Host) func(testing.TB) {
@@ -378,7 +568,7 @@ func module(h Host) func(*testing.T) {
 			t.Errorf("the module is served as %q, want text/javascript", ct)
 		}
 
-		for _, p := range []string{"web/unlisted.js", "../" + ModulePath, "web/../" + ModulePath, "/" + ModulePath, "manifest.yaml"} {
+		for _, p := range []string{"web/unlisted.js", "../" + ModulePath, "web/../" + ModulePath, "/" + ModulePath, manifestFile} {
 			if _, _, ok := h.Module(t, p); ok {
 				t.Errorf("the host serves %q, which describe names as no module", p)
 			}

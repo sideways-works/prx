@@ -202,20 +202,27 @@ func TestCheckBundleReadsTheRelease(t *testing.T) {
 	}
 }
 
-// A plugin's own UI runs in the page only when the operator allows trust
-// and an admin trusts the plugin.
-func TestAPluginsUIIsFramedUnlessTrusted(t *testing.T) {
+// A plugin's own module runs in the page only when the operator allows
+// trust and an admin trusts the plugin; its bundle and elements are
+// always framed.
+func TestAPluginsOwnCodeIsFramedUnlessATrustedModule(t *testing.T) {
+	all := plugmanifest.Trust{Allowed: true, Plugin: true}
+
 	for _, c := range []struct {
 		t    plugmanifest.Trust
+		own  plugmanifest.Own
 		want plugmanifest.Placement
 	}{
-		{plugmanifest.Trust{}, plugmanifest.InFrame},
-		{plugmanifest.Trust{Plugin: true}, plugmanifest.InFrame},
-		{plugmanifest.Trust{Allowed: true}, plugmanifest.InFrame},
-		{plugmanifest.Trust{Allowed: true, Plugin: true}, plugmanifest.InPage},
+		{plugmanifest.Trust{}, plugmanifest.OwnModule, plugmanifest.InFrame},
+		{plugmanifest.Trust{Plugin: true}, plugmanifest.OwnModule, plugmanifest.InFrame},
+		{plugmanifest.Trust{Allowed: true}, plugmanifest.OwnModule, plugmanifest.InFrame},
+		{all, plugmanifest.OwnModule, plugmanifest.InPage},
+		{all, plugmanifest.OwnBundle, plugmanifest.InFrame},
+		{all, plugmanifest.OwnElement, plugmanifest.InFrame},
+		{all, "", plugmanifest.InFrame},
 	} {
-		if got := c.t.Place(); got != c.want {
-			t.Errorf("%+v: %s, want %s", c.t, got, c.want)
+		if got := c.t.Place(c.own); got != c.want {
+			t.Errorf("%+v, %q: %s, want %s", c.t, c.own, got, c.want)
 		}
 	}
 }

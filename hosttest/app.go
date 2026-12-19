@@ -3,8 +3,9 @@
 // itself, in its own tests, to prove it hosts plugins as prx expects.
 //
 // The host installs the reference plugin as it installs any other, its
-// program being [Main] (often the test binary itself), grants [Read] to
-// both of the kit's viewers and [Write] to [Writer] alone, and answers
+// program being [Main] (often the test binary itself), approves its own
+// code in the browser and grants it no trust, grants [Read] to both of
+// the kit's viewers and [Write] to [Writer] alone, and answers
 // [Host]: it opens the plugin's pages and sends their events as a
 // browser would, and mounts its elements at its points, through the
 // host's own API. The kit names no roles: the
@@ -19,6 +20,8 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"strconv"
+	"strings"
 
 	"github.com/sideways-works/prx"
 	"github.com/sideways-works/prx/plugin"
@@ -48,6 +51,12 @@ const (
 	PageWriters = "writers"
 	// PageRecord shows the prop it takes, [PropItem].
 	PageRecord = "record"
+	// PageAsks shows what the host answers it asks as the viewer: whether
+	// they hold Read and Write.
+	PageAsks = "asks"
+	// PageChecked has buttons whose events answer trees a host's checks
+	// refuse, and one that changes the page as it should.
+	PageChecked = "checked"
 )
 
 // The props the checks pass: PageRecord takes PropItem; no page takes
@@ -65,6 +74,28 @@ const (
 	KeyRefuse = "refuse"
 	// KeyItem is the record page's text of its item.
 	KeyItem = "item"
+	// KeyHoldsRead and KeyHoldsWrite are the asks page's texts of the
+	// host's answers, "true" or "false".
+	KeyHoldsRead  = "holds-read"
+	KeyHoldsWrite = "holds-write"
+	// KeyBadLink is the checked page's button after which its tree links
+	// to a script's address.
+	KeyBadLink = "bad-link"
+	// KeyTooLarge is the one after which its tree is over
+	// prx.MaxTreeBytes.
+	KeyTooLarge = "too-large"
+	// KeyBadProp is the one after which its tree sets an element's prop
+	// the element doesn't declare.
+	KeyBadProp = "bad-prop"
+	// KeyGood is the one that changes the page as it should.
+	KeyGood = "good"
+)
+
+// CellChecked is the checked page's cell of how its next tree goes wrong;
+// CellGood counts its good events.
+const (
+	CellChecked = "root.0"
+	CellGood    = "root.1"
 )
 
 // CellCount is the counter page's cell of the count.
@@ -117,6 +148,8 @@ func App(*prx.Ctx) prx.Node {
 		prx.Page(PageElements, Read, elements),
 		prx.Page(PageWriters, Write, writers),
 		prx.Page(PageRecord, Read, record).Takes(PropItem).Mount("record.tab", "", "Record", nil),
+		prx.Page(PageAsks, Read, asks),
+		prx.Page(PageChecked, Read, checked),
 	)
 }
 
@@ -175,4 +208,55 @@ func writers(*prx.Ctx) prx.Node {
 func record(c *prx.Ctx) prx.Node {
 	// prx:use-client
 	return prx.Text(prx.Plain(c.Prop(PropItem))).Keyed(KeyItem)
+}
+
+// asks shows whether the viewer holds Read and Write, as the host answers
+// page.require for each, one host call after the other.
+func asks(c *prx.Ctx) prx.Node {
+	// prx:use-client
+	host := prx.Transport(c, false)
+	p := prx.Plain
+
+	var read, write bool
+
+	if err := host.Ask(prx.HostCall{Call: prx.HostRequire, Key: Read}, &read); err != nil {
+		return prx.Loading(p("asks"))
+	}
+
+	if err := host.Ask(prx.HostCall{Call: prx.HostRequire, Key: Write}, &write); err != nil {
+		return prx.Loading(p("asks"))
+	}
+
+	return prx.Stack(
+		prx.Text(p(strconv.FormatBool(read))).Keyed(KeyHoldsRead),
+		prx.Text(p(strconv.FormatBool(write))).Keyed(KeyHoldsWrite),
+	)
+}
+
+// checked answers, after each of its bad buttons, a tree the host's checks
+// refuse; the host keeps the page as it was.
+func checked(c *prx.Ctx) prx.Node {
+	// prx:use-client
+	bad := prx.UseState(c, "")
+	good := prx.UseState(c, 0)
+	p := prx.Plain
+
+	nodes := []prx.Node{
+		prx.Text(good).Keyed(KeyCount),
+		prx.Button(p("link"), prx.OnClick(func() { bad.Set(KeyBadLink) })).Keyed(KeyBadLink),
+		prx.Button(p("large"), prx.OnClick(func() { bad.Set(KeyTooLarge) })).Keyed(KeyTooLarge),
+		prx.Button(p("prop"), prx.OnClick(func() { bad.Set(KeyBadProp) })).Keyed(KeyBadProp),
+		prx.Button(p("good"), prx.OnClick(func() { good.Set(good.Get() + 1) })).Keyed(KeyGood),
+	}
+
+	switch bad.Get() {
+	case KeyBadLink:
+		nodes = append(nodes, prx.Link(p("bad"), "javascript:alert(1)").Keyed("bad"))
+	case KeyTooLarge:
+		nodes = append(nodes, prx.Text(p(strings.Repeat("x", prx.MaxTreeBytes))).Keyed("bad"))
+	case KeyBadProp:
+		nodes = append(nodes, prx.Element(ElementTag, p("bad"), map[string]prx.Value{"undeclared": p("x")}).Keyed("bad"))
+	}
+
+	return prx.Stack(nodes...)
 }
