@@ -177,7 +177,7 @@ The checks are:
   element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
   and the page goes on.
 
-Four checks need an optional part of the host, and are skipped, saying
+Five checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
@@ -189,6 +189,8 @@ so, when the host doesn't answer it:
   `gone`;
 - `hosttest.Session`, on a page: an event after the viewer signed out
   ends the page as `signed_out`;
+- `hosttest.Again`, on a page: a page asked to render again
+  (`{"again": true}`) keeps the cells the host holds;
 - `hosttest.UIRequests`: the plugin's UI origin takes `GET` and `HEAD`
   alone (405 for the rest), answers 404 and never a redirect where it
   serves nothing (a route's path, an `/api/…` path, another pin's

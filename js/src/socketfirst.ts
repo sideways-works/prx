@@ -2,7 +2,8 @@
 // its cookies, so nothing is sent first and no token reaches the page. The
 // host draws the page first: its first message is the render. Then each
 // event is answered by its id, and changes the host's server runs arrive
-// as patches with none. Its messages:
+// as patches with none. A render again from the page's cells
+// ({id, again: true}) is answered as an event is. Its messages:
 //   {type: "render", seq?, tree, cells, messages, ...}  the page, from scratch
 //   {type: "patch", seq, id?, ops}                    an event's change, or a push
 //   {type: "problem", seq?, id?, problem, ops?}       the plugin's own refusal
@@ -19,11 +20,12 @@
 // browser hides the status of, as is a network that is down: after a few
 // closes before the host said anything, probe says which. Only a code
 // ends the page; a probe that can't tell lets it keep trying.
-// It carries a person's events alone: no props (a new place opens the page
-// again), no render again, no worker's reads or cells.
+// It carries a person's events and the page's render again alone: no
+// props (a new place opens the page again), no worker's reads or cells.
 import {
   type Connection,
   closeError,
+  isAgain,
   isEvent,
   type Opening,
   type Outgoing,
@@ -96,12 +98,17 @@ class SocketFirst implements Connection {
     this.connect();
   }
 
-  // send sends a person's event once the page rendered on this socket; it
-  // takes nothing else, and nothing while the page opens again.
+  // send sends a person's event, or a render again, once the page
+  // rendered on this socket; it takes nothing else, and nothing while the
+  // page opens again.
   send(m: Outgoing): boolean {
     const ws = this.ws;
-    if (this.done || !ws || ws.readyState !== WebSocket.OPEN || !this.drawn || !isEvent(m))
-      return false;
+    if (this.done || !ws || ws.readyState !== WebSocket.OPEN || !this.drawn) return false;
+    if (isAgain(m)) {
+      ws.send(JSON.stringify({ id: m.id, again: true }));
+      return true;
+    }
+    if (!isEvent(m)) return false;
     const { id, key, action, value, values } = m;
     ws.send(JSON.stringify({ id, key, action, value, values }));
     return true;

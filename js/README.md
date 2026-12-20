@@ -90,7 +90,8 @@ const client = new PageClient({
 Its socket's first message is the render; events carry an `id` that the
 answer echoes; a push is a `patch` with none; the plugin's refusal is a
 `problem`, the host's a `refused` with a `code`; `{type: "error", code}`
-ends the page.
+ends the page. A render again from the page's cells goes as `{id, again:
+true}`, and the host answers it as an event, with a `patch`.
 
 Both transports number patches. The render's `seq` is the base (0 when a
 socket-first render has none); each `patch`, and each `problem` with ops,
@@ -103,9 +104,17 @@ their numbers.
 On a socket-first page, a close that doesn't end it opens the page again,
 for as long as it takes; after a few closes before the host said anything, `probe` says
 whether the host refused the upgrade (a code ends the page) or can't tell
-(undefined, or a failure: it keeps trying). It carries events alone: new
-props open the page again at the address `url` makes of them, which must
-carry them, and no worker takes the page over.
+(undefined, or a failure: it keeps trying). It carries events and renders
+again alone: new props open the page again at the address `url` makes of
+them, which must carry them, and no worker takes the page over.
+
+Either transport renders the page again from the cells the host holds
+every `again` milliseconds (four minutes unless set; 0 never), which
+reads anew and refreshes signed links. `client.renderAgain()` asks at
+once, as when the page shows again after a while hidden, and the next
+one on its own comes a full `again` later. It answers the request's id,
+or undefined while the page opens again (which renders it anew anyway)
+or once it ended.
 
 Both end a page the same way: `state.ended` is a `PageError`, `{code}`,
 whether the host closed with 4401, 4403 or 4404, sent `{type: "error",

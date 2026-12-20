@@ -3,6 +3,33 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.4.2
+
+### A socket-first page renders again
+
+- Fixed: `socketFirst` carried a person's events alone, so a page on it
+  never sent `{id, again: true}`, which every host MUST answer (hosting,
+  "Page lifetime"): its reads went stale and its signed links expired.
+  It now sends a render again as `{id, again: true}`, once the page
+  rendered on the socket, and nothing while it opens again. It still
+  carries no cells, reads or props.
+- New: `PageClient.renderAgain()` asks for a render again at once, as when
+  a page shows again after a while hidden or its network came back. It
+  answers the request's id, or undefined while the page opens again or
+  once it ended, and the next render again on its own comes a full
+  `again` later.
+- Socket-first hosts: a page now sends `{id, again: true}` every four
+  minutes (`again`, 0 never). Answer it with a `ui` call from the cells
+  you hold, without the answers you hold, and send a `patch` carrying its
+  `id` and the next `seq`. A host that refuses messages it doesn't know
+  sets the page's `state.refused` every four minutes until it does.
+- New: `plugin.KitPage.Again` renders a kit's page again from its cells
+  and reads anew, as a host answers `again`.
+- hosttest: `Again`, an optional part on a page, asks for the page again;
+  a new check says a page rendered again keeps the cells the host holds.
+  A host that renders it from scratch fails it.
+- The wire and `prx.Protocol` stay as they are.
+
 ## v0.4.1
 
 ### A field that takes Markdown
