@@ -156,6 +156,18 @@ func (p *kitPage) Event(tb testing.TB, e prx.Input) hosttest.Outcome {
 	return hosttest.Outcome{Problem: a.Problem}
 }
 
+// Again renders the page again from the cells the host holds.
+func (p *kitPage) Again(tb testing.TB) {
+	tb.Helper()
+
+	a, err := p.page.Again(tb.Context())
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	p.tree = a.Tree
+}
+
 // SignOut ends the page's viewer's session.
 func (p *kitPage) SignOut(testing.TB) { p.out = true }
 

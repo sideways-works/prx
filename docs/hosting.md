@@ -317,9 +317,14 @@ and the host logs which check refused it.
   sends them back with every call.
 - A host MUST drop a page 30 seconds after its last connection closed,
   and a page rendered but never connected 30 seconds after its render.
-- A page asks to be rendered again from its state (`{"again": true}`)
-  every four minutes, which reads anew and refreshes signed links. A host
-  MUST answer it with a `ui` call from the cells it holds.
+- A page asks to be rendered again from its state (`{"id": n, "again":
+  true}`) every four minutes, and whenever its client asks, as when it
+  shows again after a while hidden; it reads anew and refreshes signed
+  links. A host MUST answer it with a `ui` call from the cells it holds,
+  without the answers it holds, over every transport, socket-first
+  included: the answer is a `patch` that carries the request's `id` and
+  the next `seq`, with the ops that bring the page to the new render
+  (none when nothing changed).
 - Every patch, and every answer that carries ops, MUST carry a `seq`,
   one past the last the page got, over every transport, socket-first
   included. A client that sees a gap, a
@@ -816,8 +821,8 @@ mounted at a file view's point; its README says what a host does for it.
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
-(an optional part of `hosttest`: `Approvals`, `Pins`, `Session`,
-`UIRequests`) is
+(an optional part of `hosttest`: `Again`, `Approvals`, `Pins`,
+`Session`, `UIRequests`) is
 skipped, naming the MUST it covers and the method; a host that conforms
 answers them all. The host approves the reference plugin's own code and
 grants it no trust; `Approvals` looks at the unapproved and the trusted
@@ -830,8 +835,8 @@ review keep them:
   process can reach is the host's machine's, not its API's;
 - served processes (deadlines, idle stop, restart back-off, keying by
   secrets): their effects are timings and memory, not answers;
-- the 30-second drop and the four-minute `again`: time, which a kit
-  would have to wait out;
+- the 30-second drop and how often a page asks `again`: time, which a
+  kit would have to wait out (`hosttest.Again` checks the answer);
 - each distinct host call made once per `ui` call: the plugin sees the
   same answers whether the host asked once or twice;
 - secrets as files, their masking, and a writing secret kept from

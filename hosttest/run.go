@@ -126,6 +126,15 @@ type Session interface {
 	SignOut(tb testing.TB)
 }
 
+// Again is an open page whose browser asks the host to render it again
+// from the cells it holds ({"again": true}), as a page does every few
+// minutes and when it shows again.
+type Again interface {
+	// Again asks for the page again, as the browser does, and holds the
+	// host's answer.
+	Again(tb testing.TB)
+}
+
 // Run runs every check against h.
 func Run(t *testing.T, h Host) {
 	t.Helper()
@@ -150,6 +159,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("a tree the checks refuse isn't kept", treeChecks(h))
 	t.Run("a removed pin ends the page as gone", unpinned(h))
 	t.Run("a signed-out viewer's page ends as signed_out", signedOut(h))
+	t.Run("a page rendered again keeps its cells", func(t *testing.T) { again(h)(t) })
 	t.Run("own code waits for approval and stays framed when trusted", func(t *testing.T) { approvals(h)(t) })
 	t.Run("the UI origin serves files alone", func(t *testing.T) { originServesFiles(h)(t) })
 }
@@ -263,6 +273,29 @@ func signedOut(h Host) func(*testing.T) {
 	}
 }
 
+func again(h Host) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		p := open(tb, h, PageCounter, Writer)
+
+		a, ok := p.(Again)
+		if !ok {
+			skip(tb, "a host answers a page's again with a ui call from the cells it holds", "Again (Again), on a Page")
+		}
+
+		click(tb, p, KeyBump)
+		click(tb, p, KeyBump)
+		a.Again(tb)
+
+		if got := count(tb, p); got != 2 {
+			tb.Errorf("after two bumps and again the count is %d, want 2: the host renders again from the cells it holds, not from scratch", got)
+		}
+
+		Key(tb, p, KeyAdd)
+	}
+}
+
 // plain is the plain text of the element of p's tree whose key is key.
 func plain(t *testing.T, p Page, key string) string {
 	t.Helper()
@@ -346,23 +379,23 @@ func find(n *prx.Node, key string) (*prx.Node, bool) {
 	return nil, false
 }
 
-func count(t *testing.T, p Page) int {
-	t.Helper()
+func count(tb testing.TB, p Page) int {
+	tb.Helper()
 
 	var n int
 	if err := json.Unmarshal(p.Cell(CellCount), &n); err != nil {
-		t.Fatalf("the count cell %s: %v", p.Cell(CellCount), err)
+		tb.Fatalf("the count cell %s: %v", p.Cell(CellCount), err)
 	}
 
 	return n
 }
 
-func click(t *testing.T, p Page, key string) Outcome {
-	t.Helper()
+func click(tb testing.TB, p Page, key string) Outcome {
+	tb.Helper()
 
-	n := Key(t, p, key)
+	n := Key(tb, p, key)
 
-	return p.Event(t, prx.Input{Key: n.Key, Action: n.Props.On})
+	return p.Event(tb, prx.Input{Key: n.Key, Action: n.Props.On})
 }
 
 func firstRender(h Host) func(*testing.T) {

@@ -167,6 +167,23 @@ func (p *KitPage) Event(ctx context.Context, e prx.Input) (prx.Answer, error) {
 	return a, nil
 }
 
+// Again renders the page again from the cells it holds, as a host
+// answers a page's {"again": true}: no event, and none of the answers it
+// holds, so the page reads anew.
+func (p *KitPage) Again(ctx context.Context) (prx.Answer, error) {
+	c := p.with()
+	c.Data, c.DataErrors = nil, nil
+
+	a, err := p.do(ctx, prx.CallUI, c, p.k.Host)
+	if err != nil {
+		return prx.Answer{}, err
+	}
+
+	p.keep(a)
+
+	return a, nil
+}
+
 // Props moves the page to new props, as a host does when its address
 // changes: the page renders as opened there, its state anew, with the
 // answers it holds.

@@ -72,8 +72,8 @@ export type Sink = {
 };
 
 // Outgoing is what the page sends: an event ({id, key, action, value,
-// values}), or one of its own messages: changed cells, a read, new props,
-// a render again.
+// values}), a render again from its cells ({id, again: true}), or one of
+// its own messages: changed cells, a read, new props.
 export type Outgoing = Record<string, unknown> & { id?: number; type?: string };
 
 // Opening is where a page opens: its props and its language.
@@ -147,4 +147,10 @@ export function wsURL(address: string): string {
 // isEvent says whether a message is a person's event.
 export function isEvent(m: Outgoing): boolean {
   return m.type === undefined && typeof m.key === "string" && typeof m.action === "string";
+}
+
+// isAgain says whether a message asks the host to render the page again
+// from the cells it holds.
+export function isAgain(m: Outgoing): boolean {
+  return m.type === undefined && m.again === true && typeof m.id === "number";
 }

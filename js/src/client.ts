@@ -133,6 +133,7 @@ export class PageClient {
   private wanted: Record<string, string>;
   private next = 1;
   private fresh: ReturnType<typeof setInterval> | undefined;
+  private readonly every: number;
 
   constructor(opts: ClientOptions) {
     this.opts = opts;
@@ -143,9 +144,8 @@ export class PageClient {
       requestFirst({ base: opts.base ?? "", ...(opts.token ? { token: opts.token } : {}) });
     this.props = opts.props ?? {};
     this.wanted = this.props;
-    const again = opts.again ?? 4 * 60_000;
-    if (again > 0)
-      this.fresh = setInterval(() => this.out({ id: this.next++, again: true }), again);
+    this.every = opts.again ?? 4 * 60_000;
+    this.schedule();
     this.conn = this.transport.open(this.sink(), {
       props: this.props,
       lang: opts.lang,
@@ -179,6 +179,21 @@ export class PageClient {
     const id = this.send(key, action, value);
     if (id !== undefined) this.set({ chosen: { ...this.state.chosen, [key]: { id, value } } });
     return id;
+  }
+
+  // renderAgain asks the host to render the page again from the cells it
+  // holds, reading anew, as the page does every `again` milliseconds on
+  // its own; a page that shows again after a while hidden, or whose
+  // network came back, asks at once. The next one on its own comes
+  // `again` milliseconds later. It answers the request's id, or undefined
+  // when the page is stopped or ended, or its transport can't carry it
+  // now (while the page opens again, which renders it anew anyway).
+  renderAgain(): number | undefined {
+    if (this.stopped || this.gone || this.state.ended) return undefined;
+    const n = this.next++;
+    if (!this.conn.send({ id: n, again: true })) return undefined;
+    this.schedule();
+    return n;
   }
 
   // setProps moves the open page to a new address: the worker renders it
@@ -220,6 +235,12 @@ export class PageClient {
     this.drop();
     this.conn.close();
     this.listeners.clear();
+  }
+
+  // schedule renders the page again every `again` milliseconds from now.
+  private schedule() {
+    clearInterval(this.fresh);
+    if (this.every > 0) this.fresh = setInterval(() => this.renderAgain(), this.every);
   }
 
   // sink hears the connection about to open: once the page opens again

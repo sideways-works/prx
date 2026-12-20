@@ -53,6 +53,10 @@ type FakeHost = {
   opened(c: PageClient): Promise<void>;
 };
 
+// agains are the renders again the page asked for, on every socket.
+const agains = () =>
+  FakeSocket.all.flatMap((s) => s.sent as Record<string, unknown>[]).filter((m) => m.again);
+
 const last = () => {
   const s = FakeSocket.all.at(-1);
   if (!s) throw new Error("no socket");
@@ -253,6 +257,21 @@ describe.each(hosts)("%s", (_, make) => {
     c.close();
   });
 
+  it("renders the page again from the host's cells when asked, and applies its patch", async () => {
+    const host = make();
+    const c = host.open();
+    await host.ready(c);
+    host.patch(undefined, bump);
+    const id = c.renderAgain();
+    expect(id).toBeTypeOf("number");
+    expect(agains().at(-1)).toEqual({ id, again: true });
+    host.patch(id, [{ op: "cell", id: "n", v: 5 }]);
+    expect(c.state.cells).toEqual({ n: 5 });
+    expect(c.state).toMatchObject({ stale: false, pressed: {} });
+    expect(c.state.ended).toBeUndefined();
+    c.close();
+  });
+
   it("applies a change the host pushes", async () => {
     const host = make();
     const c = host.open();
@@ -302,6 +321,7 @@ describe.each(hosts)("%s", (_, make) => {
       expect(c.state.pressed).toEqual({});
       expect(id).toBeTypeOf("number");
       expect(c.press("root/add", "@click")).toBeUndefined();
+      expect(c.renderAgain()).toBeUndefined();
       await new Promise((r) => setTimeout(r, 700));
       expect(FakeSocket.all).toHaveLength(sockets);
       c.close();
@@ -416,7 +436,7 @@ describe("socketFirst", () => {
     c.close();
   });
 
-  it("sends neither a render again nor the client's own messages", async () => {
+  it("renders again on its own, and sends the render again alone", async () => {
     const host = socketFirstHost();
     const c = new PageClient({
       transport: socketFirst({ url: "/live", credentials: "cookie" }),
@@ -425,8 +445,74 @@ describe("socketFirst", () => {
     });
     await host.ready(c);
     await new Promise((r) => setTimeout(r, 30));
-    expect(last().sent).toEqual([]);
+    const sent = last().sent as Record<string, unknown>[];
+    expect(sent.length).toBeGreaterThan(0);
+    for (const m of sent) expect(m).toEqual({ id: expect.any(Number), again: true });
     c.close();
+  });
+
+  it("carries events and renders again, not the client's own messages", () => {
+    const sink = { render: vi.fn(), answer: vi.fn(), failed: vi.fn(), lost: vi.fn(), end: vi.fn() };
+    const conn = socketFirst({ url: "/live", credentials: "cookie" }).open(sink, {
+      props: {},
+      lang: "en",
+    });
+    last().open();
+    expect(conn.send({ id: 1, again: true })).toBe(false);
+    last().push({ type: "render", tree, cells: {} });
+    expect(conn.send({ id: 2, again: true, whole: true })).toBe(true);
+    expect(conn.send({ id: 3, key: "root/add", action: "@click" })).toBe(true);
+    expect(conn.send({ type: "cells", cells: { n: 1 } })).toBe(false);
+    expect(conn.send({ id: 4, type: "read", read: "r", args: [], need: "x" })).toBe(false);
+    expect(conn.send({ id: 5, type: "props", props: { repo: "docs" } })).toBe(false);
+    expect(conn.send({ again: true })).toBe(false);
+    expect(last().sent).toEqual([
+      { id: 2, again: true },
+      { id: 3, key: "root/add", action: "@click" },
+    ]);
+    conn.close();
+  });
+
+  it("asks for no render again while the page opens again", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    host.drop();
+    expect(c.renderAgain()).toBeUndefined();
+    expect(agains()).toEqual([]);
+    c.close();
+  });
+
+  it("renders anew when a render again's answer lost a patch", async () => {
+    const host = socketFirstHost();
+    const c = host.open();
+    await host.ready(c);
+    const id = c.renderAgain();
+    host.misplace(id, bump, "gap");
+    expect(c.state.cells).toEqual({ n: 0 });
+    expect(c.state).toMatchObject({ stale: true, reconnecting: true });
+    c.close();
+  });
+
+  it("asks on its own again a full while after it was asked", async () => {
+    vi.useFakeTimers();
+    const host = socketFirstHost();
+    const c = new PageClient({
+      transport: socketFirst({ url: "/live", credentials: "cookie" }),
+      lang: "en",
+      again: 1000,
+    });
+    await host.ready(c);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(agains()).toHaveLength(0);
+    c.renderAgain();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(agains()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(agains()).toHaveLength(2);
+    c.close();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(agains()).toHaveLength(2);
   });
 
   it("opens the page again at new props, at the address they make", async () => {
