@@ -12,25 +12,25 @@ import (
 )
 
 // Operations is a host that offers a plugin's tools (hosting's
-// "Operations"), the reference plugin's [ReadTool] and [WriteTool] among
-// them, at [prx.PlaceInstance].
+// "Operations"), the tools plugin's ([ToolsName]) [ReadTool] and
+// [WriteTool] among them, at [prx.PlaceInstance].
 type Operations interface {
-	// Operate calls one of the reference plugin's tools, named as the
-	// plugin names it (the host offers it as <plugin>.<tool>), for as,
+	// Operate calls one of the tools plugin's tools, named as the plugin
+	// names it (the host offers it as <plugin>.<tool>), for as,
 	// through the host's own API as a client calls a tool, at the
 	// instance, with input, and with key as the idempotency key unless it
 	// is empty. It answers the tool's output, or the code of the refusal.
 	Operate(tb testing.TB, tool string, as Viewer, input json.RawMessage, key string) Operated
-	// Write is a host call that writes one of the reference plugin's own
+	// Write is a host call that writes one of the tools plugin's own
 	// records, which the host makes for a writing tool each time one asks:
-	// the reference plugin's tools make it as their input asks
+	// the tools plugin's tools make it as their input asks
 	// ([ToolInput]).
 	Write(tb testing.TB) prx.HostCall
 	// Writes counts the writes the host made through Write so far: a
 	// write it answered again under an idempotency key, without writing,
 	// counts once.
 	Writes(tb testing.TB) int
-	// Calls counts the operation calls the host started on the reference
+	// Calls counts the operation calls the host started on the tools
 	// plugin so far, a call's rounds counting once.
 	Calls(tb testing.TB) int
 }

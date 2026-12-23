@@ -135,8 +135,21 @@ any other, with the files of `hosttest.Release()` in its release and
 code in the browser and grants it no trust (`hosttest.Approvals` looks at
 the unapproved and trusted plugin on its own). It
 grants `conformance:read` to both of the kit's viewers and
-`conformance:write` to the writer alone. Then it implements
-`hosttest.Host` over its own API and calls `hosttest.Run`:
+`conformance:write` to the writer alone.
+
+The kit's tools and its own call come in a second plugin, the tools
+plugin (`hosttest.ToolsName`, run as `hosttest.ToolsMain`), of kind
+`operation` (`hosttest.ToolsKind`), with no pages, no UI of its own and no
+release files, so a host that offers tools on plugins of that kind alone
+installs it. A host that answers `hosttest.Operations` or
+`hosttest.Rounds` installs it beside the reference plugin, as it installs
+any plugin: its manifest declares the same two permissions, granted
+alike. A host that offers tools on a plugin of any kind installs it as it
+is, or, when it has no kind `operation`, as a kind of its own that may
+have tools, such as `extension` (`hosttest.ToolsMainOfKind`). Like the
+reference plugin, the tools plugin is for tests alone. Then the
+host implements `hosttest.Host` over its own API and calls
+`hosttest.Run`:
 
 ```go
 func TestHostsPrxPlugins(t *testing.T) {
@@ -186,7 +199,7 @@ so, when the host doesn't answer it:
   element at a point mounts in the page where the host offers trust,
   framed where it doesn't;
 - `hosttest.Operations`, for a host that offers a plugin's tools: the
-  reference plugin's reading tool (`hosttest.ReadTool`) and writing tool
+  tools plugin's reading tool (`hosttest.ReadTool`) and writing tool
   (`hosttest.WriteTool`), at `instance`, through the host's API. A tool
   runs at the place the host resolved; a caller without its access is
   refused as `forbidden`, input its schema refuses as `invalid`, each
@@ -203,10 +216,10 @@ so, when the host doesn't answer it:
   seen to come before any call;
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;
-- `hosttest.Rounds`: a plugin's own call (`hosttest.CallRounds`, run as
-  the host runs a route's or a receive's) that asks in two rounds gets
-  both rounds' answers in the last. A host with more than one path that
-  runs a plugin's own calls checks each of them;
+- `hosttest.Rounds`: the tools plugin's own call (`hosttest.CallRounds`,
+  run as the host runs a route's or a receive's) that asks in two rounds
+  gets both rounds' answers in the last. A host with more than one path
+  that runs a plugin's own calls checks each of them;
 - `hosttest.Session`, on a page: an event after the viewer signed out
   ends the page as `signed_out`;
 - `hosttest.Again`, on a page: a page asked to render again

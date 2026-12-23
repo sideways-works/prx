@@ -1058,18 +1058,35 @@ mounted at a file view's point; its README says what a host does for it.
 ## Conformance
 
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
-API, with the reference plugin installed as any plugin is. The README
-lists the checks. A check that needs a method the host doesn't answer
+API, with the reference plugin installed as any plugin is, and, when it
+answers `Operations` or `Rounds`, the tools plugin beside it (below). The
+README lists the checks. A check that needs a method the host doesn't answer
 (an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
 `Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST
 it covers and the method; a host that conforms answers them all,
 `Operations` where it offers operations. A host with more than one path
 that runs a plugin's own calls (over the socket and on the command line,
-or one per kind of call) runs `Rounds` through each of them. The host approves the reference plugin's own
-code and grants it no trust; `Approvals` looks at the unapproved and the
-trusted plugin on its own. A host that offers operations offers the
-reference plugin's two tools at `instance`; neither names a write scope,
-so the plugin asks for none.
+or one per kind of call) runs `Rounds` through each of them. The host
+approves the reference plugin's own code and grants it no trust;
+`Approvals` looks at the unapproved and the trusted plugin on its own.
+
+The reference plugin (`hosttest.Name`, of kind `extension`) has the
+pages, the elements and the UI of its own, and no tools. Its twin, the
+tools plugin (`hosttest.ToolsName`, run as `hosttest.ToolsMain`), has the
+kit's two tools and its own call (`hosttest.CallRounds`), and no pages,
+mounts, UI of its own or release files. It is of kind `operation`
+(`hosttest.ToolsKind`), so a host that offers tools on plugins of that
+kind alone installs it; a host that offers tools on a plugin of any kind
+installs it as it is, or, when it has no kind `operation`, as a kind of
+its own that may have tools, such as `extension`
+(`hosttest.ToolsOptionsOfKind`, run as `hosttest.ToolsMainOfKind`). A
+host that answers `Operations` or `Rounds` installs the tools plugin
+beside the reference plugin, as any plugin is, its manifest declaring the
+same two permissions, which it grants to the kit's viewers as it grants
+the reference plugin's. A host that offers operations offers the tools
+plugin's two tools at `instance`; neither names a write scope, so the
+plugin asks for none. The tools plugin, as the reference plugin, is for
+tests alone.
 
 These MUSTs are out of the kit's reach, so each host's own tests and
 review keep them:
@@ -1086,14 +1103,15 @@ review keep them:
   unreviewed code: they are the process's environment and the host's
   logs;
 - egress and private addresses: the network around the process;
-- one UI origin per pin, never shared: the kit installs one pin;
+- one UI origin per pin, never shared: the kit installs one pin with a
+  UI of its own;
 - builds: the host's background work;
 - writes and scopes: every write call is the host's own, so the kit can't
   name one;
 - interceptors, routes, audit records and the "why" query: their shapes
   are each host's own;
 - of operations: the install checks of a plugin's tools (the kit installs
-  one plugin), the unreviewed-change rules, the order of a call's checks
+  one plugin with tools), the unreviewed-change rules, the order of a call's checks
   beyond what refusing it before the plugin runs shows, how long a key is
   kept, a key held while its call runs and freed when its node is gone,
   a write without an id refused (the kit's tools give each an id), how

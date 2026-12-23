@@ -1,6 +1,7 @@
 package hosttest_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
@@ -26,10 +29,13 @@ var grants = map[hosttest.Viewer][]string{
 	hosttest.Writer: {hosttest.Read, hosttest.Write},
 }
 
-// kitHost is the smallest host there is: the plugin in the test's own
-// process, driven through plugin.Kit, its accesses checked as a host
-// checks them.
+// kitHost is the smallest host there is: the plugins in the test's own
+// process, driven through plugin.Kit, installed and their accesses checked
+// as a host installs and checks them.
 type kitHost struct {
+	// tools is the tools plugin as installed, from toolsOptions
+	tools        installed
+	toolsOptions []plugin.Option
 	// unpinned says an admin removed the plugin's pin
 	unpinned bool
 	// writes counts the writes the plugin's tools made, and kept are the
@@ -38,6 +44,93 @@ type kitHost struct {
 	calls  int
 	kept   map[string]keptCall
 	made   map[string]madeWrite
+}
+
+// newKitHost installs the reference plugin and the tools plugin beside it,
+// as the kit asks, under the host's rules of what a plugin's kind brings.
+func newKitHost(tb testing.TB, rules kindRules) *kitHost {
+	tb.Helper()
+
+	if _, err := install(hosttest.App, hosttest.Options(), rules); err != nil {
+		tb.Fatalf("the host refuses the reference plugin: %v", err)
+	}
+
+	opts := hosttest.ToolsOptions()
+	if rules.noOperation {
+		opts = hosttest.ToolsOptionsOfKind(kindExtension)
+	}
+
+	tools, err := install(hosttest.ToolsApp, opts, rules)
+	if err != nil {
+		tb.Fatalf("the host refuses the tools plugin: %v", err)
+	}
+
+	return &kitHost{tools: tools, toolsOptions: opts}
+}
+
+// kindRules are a host's rules of what a plugin's kind brings: an
+// extension adds pages, mounts and its own UI, and any other kind none of
+// them. One host offers tools on a plugin of kind operation alone, another
+// on a plugin of any kind, and one of those may have no kind operation.
+type kindRules struct{ toolsOnAnyKind, noOperation bool }
+
+// The kinds the kit host knows.
+const (
+	kindExtension = "extension"
+	kindOperation = "operation"
+)
+
+// installed is a plugin's describe as the host keeps it at install.
+type installed struct {
+	Name string        `json:"name"`
+	Kind string        `json:"kind"`
+	UI   prx.Described `json:"ui"`
+	MCP  prx.MCP       `json:"mcp"`
+}
+
+var (
+	errKind       = errors.New("a kind the host doesn't have")
+	errKindBrings = errors.New("the plugin brings what its kind doesn't")
+)
+
+// install reads a plugin's describe as a host does at install, and
+// refuses what its kind doesn't bring under rules, and tools that don't
+// check.
+func install(app prx.Component, opts []plugin.Option, rules kindRules) (installed, error) {
+	var d installed
+
+	p, err := plugin.New(app, opts...)
+	if err != nil {
+		return d, fmt.Errorf("the plugin: %w", err)
+	}
+
+	raw, err := p.Describe()
+	if err != nil {
+		return d, fmt.Errorf("describe: %w", err)
+	}
+
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return d, fmt.Errorf("describe: %w", err)
+	}
+
+	ui := d.UI
+
+	switch {
+	case d.Kind != kindExtension && (d.Kind != kindOperation || rules.noOperation):
+		return d, fmt.Errorf("%w: %q", errKind, d.Kind)
+	case len(d.MCP.Tools) > 0 && !rules.toolsOnAnyKind && d.Kind != kindOperation:
+		return d, fmt.Errorf("%w: tools on a plugin of kind %s", errKindBrings, d.Kind)
+	case d.Kind != kindExtension && (len(ui.Pages) > 0 || len(ui.Mounts) > 0 || len(ui.Elements) > 0 || ui.Bundle != nil || ui.Module != ""):
+		return d, fmt.Errorf("%w: pages, mounts or its own UI on a plugin of kind %s", errKindBrings, d.Kind)
+	}
+
+	if len(d.MCP.Tools) > 0 {
+		if err := d.MCP.Check(d.Name, prx.ToolHost{Places: []string{prx.PlaceInstance}, Permissions: []string{hosttest.Read, hosttest.Write}}); err != nil {
+			return d, fmt.Errorf("the tools: %w", err)
+		}
+	}
+
+	return d, nil
 }
 
 type kitPage struct {
@@ -274,8 +367,80 @@ func (*kitHost) Module(tb testing.TB, path string) ([]byte, string, bool) {
 }
 
 // The kit passes against the smallest host, so a host that fails it
-// fails for what it does.
-func TestTheKitPassesInProcess(t *testing.T) { hosttest.Run(t, &kitHost{}) }
+// fails for what it does: one that offers tools on a plugin of kind
+// operation alone, and one that offers them on a plugin of any kind.
+func TestTheKitPassesInProcess(t *testing.T) {
+	t.Run("tools on an operation alone", func(t *testing.T) { hosttest.Run(t, newKitHost(t, kindRules{})) })
+	t.Run("tools on any kind", func(t *testing.T) { hosttest.Run(t, newKitHost(t, kindRules{toolsOnAnyKind: true})) })
+	t.Run("tools on any kind, no kind operation", func(t *testing.T) {
+		hosttest.Run(t, newKitHost(t, kindRules{toolsOnAnyKind: true, noOperation: true}))
+	})
+}
+
+// The reference plugin brings no tools and no call of its own, which the
+// tools plugin brings alone, with no pages, mounts or UI of its own.
+func TestTheToolsComeWithATwinOfKindOperation(t *testing.T) {
+	ref, err := install(hosttest.App, hosttest.Options(), kindRules{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ref.Name != hosttest.Name || ref.Kind != hosttest.Kind || len(ref.MCP.Tools) > 0 {
+		t.Errorf("the reference plugin is %s of kind %s with %d tools, want %s of kind %s with none", ref.Name, ref.Kind, len(ref.MCP.Tools), hosttest.Name, hosttest.Kind)
+	}
+
+	tools, err := install(hosttest.ToolsApp, hosttest.ToolsOptions(), kindRules{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := []string{}
+	for _, tool := range tools.MCP.Tools {
+		names = append(names, tool.Name)
+	}
+
+	if want := []string{hosttest.ReadTool.Name, hosttest.WriteTool.Name}; tools.Name != hosttest.ToolsName || tools.Kind != hosttest.ToolsKind || !slices.Equal(names, want) {
+		t.Errorf("the tools plugin is %s of kind %s with the tools %v, want %s of kind %s with %v", tools.Name, tools.Kind, names, hosttest.ToolsName, hosttest.ToolsKind, want)
+	}
+
+	if hosttest.ToolsKind != kindOperation {
+		t.Errorf("the tools plugin is of kind %s, want %s", hosttest.ToolsKind, kindOperation)
+	}
+
+	var out bytes.Buffer
+
+	p, err := plugin.New(hosttest.App, hosttest.Options()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p.Main([]string{hosttest.CallRounds}, strings.NewReader(`{"request":{}}`), &out) == 0 {
+		t.Errorf("the reference plugin answers %s: %s, want it the tools plugin's alone", hosttest.CallRounds, out.Bytes())
+	}
+
+	// an extension with tools, as the reference plugin was, is refused
+	// where tools come on an operation alone, and installs where they come
+	// on any kind
+	withTools := append(hosttest.Options(), plugin.Tool(hosttest.ReadTool, func(prx.OperationCall) prx.OperationAnswer { return prx.OperationAnswer{} }))
+	if _, err := install(hosttest.App, withTools, kindRules{}); !errors.Is(err, errKindBrings) {
+		t.Errorf("the host installs an extension with tools: %v", err)
+	}
+
+	if _, err := install(hosttest.App, withTools, kindRules{toolsOnAnyKind: true}); err != nil {
+		t.Errorf("a host that offers tools on any kind refuses an extension with them: %v", err)
+	}
+
+	// a host without the kind operation refuses the tools plugin as it is,
+	// and installs it as an extension
+	if _, err := install(hosttest.ToolsApp, hosttest.ToolsOptions(), kindRules{toolsOnAnyKind: true, noOperation: true}); !errors.Is(err, errKind) {
+		t.Errorf("a host without the kind operation installs the tools plugin of that kind: %v", err)
+	}
+
+	ext, err := install(hosttest.ToolsApp, hosttest.ToolsOptionsOfKind(kindExtension), kindRules{toolsOnAnyKind: true, noOperation: true})
+	if err != nil || ext.Kind != kindExtension || ext.Name != hosttest.ToolsName || len(ext.MCP.Tools) != 2 {
+		t.Errorf("the tools plugin as an extension is %s of kind %s with %d tools (%v), want %s of kind %s with 2", ext.Name, ext.Kind, len(ext.MCP.Tools), err, hosttest.ToolsName, kindExtension)
+	}
+}
 
 // The kit host's origins: its pages', and its plugins' own UI's.
 const (
@@ -394,4 +559,43 @@ func (h *kitHost) Trusted(tb testing.TB) hosttest.Frame {
 	tb.Helper()
 
 	return h.Frame(tb)
+}
+
+// toolsKindEnv names the kind the test binary, run again, describes the
+// tools plugin as, "" for ToolsMain's own.
+const toolsKindEnv = "HOSTTEST_TOOLS_MAIN_KIND"
+
+// ToolsMain describes the tools plugin as of kind operation, and
+// ToolsMainOfKind as of the kind it is given, its tools and call the same.
+func TestToolsMainOfKindDescribesTheKindGiven(t *testing.T) {
+	if kind, ok := os.LookupEnv(toolsKindEnv); ok {
+		os.Args = []string{os.Args[0], "describe"}
+
+		if kind == "" {
+			hosttest.ToolsMain()
+		}
+
+		hosttest.ToolsMainOfKind(kind)
+	}
+
+	for given, want := range map[string]string{"": hosttest.ToolsKind, kindExtension: kindExtension} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestToolsMainOfKindDescribesTheKindGiven$") //nolint:gosec // the test binary itself
+
+		cmd.Env = append(os.Environ(), toolsKindEnv+"="+given)
+
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("the tools plugin's describe as %q: %v", given, err)
+		}
+
+		var d installed
+		if err := json.Unmarshal(out, &d); err != nil {
+			t.Fatalf("the tools plugin's describe as %q: %v: %s", given, err, out)
+		}
+
+		if d.Name != hosttest.ToolsName || d.Kind != want || len(d.MCP.Tools) != 2 || len(d.UI.Pages) > 0 {
+			t.Errorf("the tools plugin's main as %q describes %s of kind %s with %d tools and %d pages, want %s of kind %s with 2 and none",
+				given, d.Name, d.Kind, len(d.MCP.Tools), len(d.UI.Pages), hosttest.ToolsName, want)
+		}
+	}
 }
