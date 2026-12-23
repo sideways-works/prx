@@ -155,12 +155,8 @@ func (p *Plugin) Describe() ([]byte, error) {
 
 	d["ui"] = ui
 
-	if len(p.cfg.tools) > 0 {
-		if _, ok := d["mcp"]; ok {
-			return nil, fmt.Errorf("plugin: %w: describe's mcp.tools are set with plugin.Tool", prx.ErrTool)
-		}
-
-		d["mcp"] = prx.MCP{Tools: p.cfg.toolInfos()}
+	if err := p.withTools(d); err != nil {
+		return nil, err
 	}
 
 	out, err := json.Marshal(d)
@@ -171,10 +167,43 @@ func (p *Plugin) Describe() ([]byte, error) {
 	return out, nil
 }
 
-// handle answers one of the plugin's own calls, describe included.
+// withTools adds describe's mcp, the plugin's tools, when it has some:
+// each full name, <plugin>.<tool>, within its bound.
+func (p *Plugin) withTools(d map[string]any) error {
+	if len(p.cfg.tools) == 0 {
+		return nil
+	}
+
+	if _, ok := d["mcp"]; ok {
+		return fmt.Errorf("plugin: %w: describe's mcp is set with plugin.Tool", prx.ErrTool)
+	}
+
+	var name string
+
+	if raw, ok := d["name"].(json.RawMessage); ok {
+		if err := json.Unmarshal(raw, &name); err != nil {
+			return fmt.Errorf("plugin: describe's name isn't a string: %w", err)
+		}
+	}
+
+	tools := p.cfg.toolInfos()
+	if err := prx.CheckTools(name, tools); err != nil {
+		return fmt.Errorf("plugin: %w", err)
+	}
+
+	d["mcp"] = prx.MCP{Protocol: prx.OperationProtocol, Tools: tools}
+
+	return nil
+}
+
+// handle answers one of the plugin's own calls, describe and the tools'
+// operation included.
 func (p *Plugin) handle(call string, in []byte) ([]byte, error) {
-	if call == "describe" {
+	switch {
+	case call == "describe":
 		return p.Describe()
+	case call == prx.CallOperation && len(p.cfg.tools) > 0:
+		return p.cfg.operation(in)
 	}
 
 	h, ok := p.cfg.calls[call]
