@@ -9,9 +9,12 @@ import (
 // route's, a receive's) in rounds of host calls.
 type Rounds interface {
 	// Handled runs the reference plugin's call [CallRounds] for as, with
-	// the request in, through the code that runs the plugin's routes and
-	// receives, its rounds included, each host call made as as. It
-	// answers the plugin's last answer, or ok false when the call failed.
+	// the request in: the host passes CallRounds, as the call's name, to
+	// the same code that runs the plugin's routes' and receives' calls,
+	// its rounds included, each host call made as as. It answers the
+	// plugin's last answer, or ok false when the call failed. Over the
+	// socket the runtime keeps every round's answers; a host that runs
+	// calls on the command line sends them all.
 	Handled(tb testing.TB, as Viewer, in json.RawMessage) (out json.RawMessage, ok bool)
 }
 

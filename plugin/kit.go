@@ -147,7 +147,9 @@ func (k *Kit) answers(kept []prx.HostAnswer, asks []prx.HostCall) []prx.HostAnsw
 
 	for _, c := range asks {
 		if c.ID == "" {
-			// named by what it asks, as the socket names it
+			// named by what it asks, as the socket names an ask without
+			// an id (from the ask's own bytes there, so the two names
+			// differ)
 			raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings, numbers and JSON
 			sum := sha256.Sum256(raw)
 			c.ID = "r-" + hex.EncodeToString(sum[:8])

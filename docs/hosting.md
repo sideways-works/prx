@@ -330,12 +330,14 @@ one key twice in an object are refused, and so is invalid UTF-8:
 validators and decoders differ on which of two keys counts.
 
 prx's check is bounded: it counts the work it does (each schema applied,
-each property, name and item it looks at, each number it reads, each
-string it measures and value it compares, by their size) and refuses a
-value as not fitting once the work passes a bound, which a check of a
-schema of 64 KiB against a value of 1 MiB reaches in about 100 ms. A host
-that checks with its own validator MUST bound its work as well, at
-install (the examples) and for every call.
+each property and name it looks at, each number it reads, each string it
+measures and value it compares, by their size) and refuses a value as
+not fitting once the work passes a bound that grows with the value's
+size, so a few schemas applied once to each part of any value within
+`prx.MaxOperationInput` fit. A check of a schema of 64 KiB against a
+value of 1 MiB ends within about 150 ms of CPU, reading the value
+included. A host that checks with its own validator MUST bound its work
+as well, at install (the examples) and for every call.
 
 A host MAY check values with its own validator of 2020-12 or with prx's
 (`prx.ToolSchemas.CheckInput`, `CheckOutput`). prx's compares numbers
@@ -452,8 +454,11 @@ key. A host MUST:
   makes a write once per key, so no write is made without its record nor
   a record kept for a write not made.
 
-A run that ends without an answer (its deadline, its process ending, a
-crash) leaves the key free: a retry with the same key runs the tool
+A run that ends without an answer leaves the key free: one past its
+deadline, one whose process ended, and one the plugin ended with an
+`error` frame rather than `out` (a tool that crashed: the runtime ends
+the call so) or, on the command line, a failing exit. A host keeps no
+answer for such a key, `failed` included: a retry with the same key runs the tool
 again, and the writes the first run made are answered from their records,
 not made again, since the tool asks them under the same ids and bodies.
 A tool gives each write host call an id of its own that a retry asks
@@ -1073,7 +1078,8 @@ review keep them:
   one plugin), the unreviewed-change rules, the order of a call's checks
   beyond what refusing it before the plugin runs shows, how long a key is
   kept, a key held while its call runs and its lease, a write's record
-  refusing another body under its id, a write and its record committing
-  together, a validator's bound on its work, and what a call's audit
-  record holds;
+  refusing another body under its id (the kit names one write,
+  `Operations.Write`, and so asks no other body), a write and its record
+  committing together, a validator's bound on its work, and what a
+  call's audit record holds;
 - what install and approval screens show.
