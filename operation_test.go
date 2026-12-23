@@ -234,15 +234,20 @@ func TestToolSchemas(t *testing.T) {
 	}
 }
 
-// A round finds the answer of an earlier round's host call by its id.
+// A round finds the answer of an earlier round's host call by its name
+// and id.
 func TestOperationCallAnswer(t *testing.T) {
 	c := prx.OperationCall{HostAnswers: []prx.HostAnswer{{Call: "a", ID: "1", Answer: json.RawMessage(`1`)}, {Call: "b", ID: "2", Error: "no"}}}
 
-	if a, ok := c.Answer("2"); !ok || a.Error != "no" {
+	if a, ok := c.Answer("b", "2"); !ok || a.Error != "no" {
 		t.Errorf("%+v %v", a, ok)
 	}
 
-	if _, ok := c.Answer("3"); ok {
+	if _, ok := c.Answer("b", "3"); ok {
 		t.Error("an answer of no call")
+	}
+
+	if _, ok := c.Answer("a", "2"); ok {
+		t.Error("an answer of another call of the id")
 	}
 }

@@ -4,6 +4,8 @@ package plugin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,6 +146,13 @@ func (k *Kit) answers(kept []prx.HostAnswer, asks []prx.HostCall) []prx.HostAnsw
 	n := len(kept)
 
 	for _, c := range asks {
+		if c.ID == "" {
+			// named by what it asks, as the socket names it
+			raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings, numbers and JSON
+			sum := sha256.Sum256(raw)
+			c.ID = "r-" + hex.EncodeToString(sum[:8])
+		}
+
 		a := k.answer(c)
 
 		i := -1

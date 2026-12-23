@@ -57,10 +57,11 @@ type OperationCall struct {
 	HostAnswers    []HostAnswer    `json:"host_answers,omitempty"`
 }
 
-// Answer is the host's answer to the host call of id that an earlier
-// round asked, and whether there is one.
-func (c OperationCall) Answer(id string) (HostAnswer, bool) {
-	i := slices.IndexFunc(c.HostAnswers, func(a HostAnswer) bool { return a.ID == id })
+// Answer is the host's answer to the host call of that name and id an
+// earlier round asked, and whether there is one: the same call and id a
+// later round's answer takes the place of.
+func (c OperationCall) Answer(call, id string) (HostAnswer, bool) {
+	i := slices.IndexFunc(c.HostAnswers, func(a HostAnswer) bool { return a.Call == call && a.ID == id })
 	if i < 0 {
 		return HostAnswer{}, false
 	}

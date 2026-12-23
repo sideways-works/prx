@@ -10,10 +10,10 @@ import (
 // ToolFunc answers one call of a tool. A tool that needs the host first
 // answers the host calls to make ([prx.OperationAnswer.Host]); it then
 // runs again with their answers in the call's HostAnswers, those of every
-// round so far ([prx.OperationCall.Answer] finds one by its id). A tool
+// round so far ([prx.OperationCall.Answer] finds one by its call and id). A tool
 // that writes gives each write host call an id of its own that a retry
-// of the call asks again, so the host makes it once for the call's
-// idempotency key.
+// of the call asks again, with the same body, so the host makes it once
+// for the call's idempotency key; another body under the id is refused.
 type ToolFunc func(call prx.OperationCall) prx.OperationAnswer
 
 type tool struct {

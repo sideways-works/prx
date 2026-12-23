@@ -5,6 +5,8 @@ package prx
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -336,9 +338,9 @@ func rounds(f Frame, ch chan Frame, handle CallHandler, send func(Frame)) (out [
 			return nil, errRounds
 		}
 
-		host, err := json.Marshal(asks.Host)
+		host, err := namedAsks(asks.Host)
 		if err != nil {
-			return nil, fmt.Errorf("prx: %w", err)
+			return nil, err
 		}
 
 		send(Frame{Type: FrameHost, ID: f.ID, Host: host})
@@ -352,6 +354,45 @@ func rounds(f Frame, ch chan Frame, handle CallHandler, send func(Frame)) (out [
 			return nil, err
 		}
 	}
+}
+
+// namedAsks are a round's host calls, each without an id given one made
+// of what it asks: an ask repeated in a later round then has the same id,
+// and its answer takes the place of the one kept.
+func namedAsks(asks []json.RawMessage) (json.RawMessage, error) {
+	out := make([]json.RawMessage, 0, len(asks))
+
+	for _, raw := range asks {
+		var ask map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &ask); err != nil {
+			return nil, fmt.Errorf("%w: a host call isn't an object: %w", errNotJSON, err)
+		}
+
+		var id string
+
+		_ = json.Unmarshal(ask["id"], &id) //nolint:errcheck // an id that isn't a string is none
+
+		if id == "" {
+			sum := sha256.Sum256(raw)
+			ask["id"], _ = json.Marshal("r-" + hex.EncodeToString(sum[:8])) //nolint:errcheck,errchkjson // a string
+
+			named, err := json.Marshal(ask)
+			if err != nil {
+				return nil, fmt.Errorf("prx: %w", err)
+			}
+
+			raw = named
+		}
+
+		out = append(out, raw)
+	}
+
+	host, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("prx: %w", err)
+	}
+
+	return host, nil
 }
 
 // withAnswers is the request again, with the host answers the host sent

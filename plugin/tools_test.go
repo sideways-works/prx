@@ -37,12 +37,12 @@ func refused(code, why string) prx.OperationAnswer {
 // answers the pages whose title holds the words with their owners: each
 // round sees the answers of the rounds before.
 func searchTool(call prx.OperationCall) prx.OperationAnswer {
-	pages, ok := call.Answer("pages")
+	pages, ok := call.Answer("docs.list", "pages")
 	if !ok {
 		return prx.OperationAnswer{Host: []prx.HostCall{{Call: "docs.list", ID: "pages"}}}
 	}
 
-	owners, ok := call.Answer("owners")
+	owners, ok := call.Answer("docs.owners", "owners")
 	if !ok {
 		return prx.OperationAnswer{Host: []prx.HostCall{{Call: "docs.owners", ID: "owners"}}}
 	}

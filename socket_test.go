@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -246,6 +247,65 @@ func TestServeKeepsEveryRoundsAnswers(t *testing.T) {
 	f := next(t, sc)
 	if want := `{"got":[{"call":"state.get","id":"a","answer":"a"},{"call":"state.get","id":"b","answer":"b"}]}`; f.Type != prx.FrameOut || string(f.Out) != want {
 		t.Errorf("the last round: %+v, want %s", f, want)
+	}
+
+	closed(t, conn, served)
+}
+
+// An ask without an id is named by what it asks, so one asked again in a
+// later round is kept once.
+func TestServeNamesAsksWithoutAnID(t *testing.T) {
+	conn, enc, sc, served := hostEnd(t, func(_ string, in []byte) ([]byte, error) {
+		var req struct {
+			HostAnswers []prx.HostAnswer `json:"host_answers"`
+		}
+		if err := json.Unmarshal(in, &req); err != nil {
+			return nil, fmt.Errorf("the request: %w", err)
+		}
+
+		switch len(req.HostAnswers) {
+		case 0:
+			return []byte(`{"host":[{"call":"state.get","key":"a"}]}`), nil
+		case 1:
+			return []byte(`{"host":[{"call":"state.get","key":"a"},{"call":"state.get","key":"b"}]}`), nil
+		}
+
+		return []byte(`{"answers":` + strconv.Itoa(len(req.HostAnswers)) + `}`), nil
+	})
+
+	if err := enc.Encode(prx.Frame{Type: prx.FrameCall, ID: 1, Call: "route", In: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		f := next(t, sc)
+
+		var asks []prx.HostCall
+		if err := json.Unmarshal(f.Host, &asks); err != nil || f.Type != prx.FrameHost {
+			t.Fatalf("%v: %+v", err, f)
+		}
+
+		answers := make([]prx.HostAnswer, 0, len(asks))
+		for _, a := range asks {
+			if a.ID == "" {
+				t.Fatalf("an ask without an id: %+v", a)
+			}
+
+			answers = append(answers, prx.HostAnswer{Call: a.Call, ID: a.ID, Answer: json.RawMessage(`"` + a.Key + `"`)})
+		}
+
+		raw, err := json.Marshal(answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := enc.Encode(prx.Frame{Type: prx.FrameAnswers, ID: 1, HostAnswers: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if f := next(t, sc); f.Type != prx.FrameOut || string(f.Out) != `{"answers":2}` {
+		t.Errorf("the last round: %+v, want two answers kept", f)
 	}
 
 	closed(t, conn, served)
