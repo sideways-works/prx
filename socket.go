@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 )
 
@@ -353,7 +354,11 @@ func rounds(f Frame, ch chan Frame, handle CallHandler, send func(Frame)) (out [
 	}
 }
 
-// withAnswers is the request again, with the host answers the host sent.
+// withAnswers is the request again, with the host answers the host sent
+// added to those of the rounds before: a handler of rounds sees every
+// answer of its call so far, so one that asks in two rounds keeps the
+// first round's. An answer for a call of the same name and id as one
+// kept replaces it.
 func withAnswers(in []byte, answers json.RawMessage) ([]byte, error) {
 	obj := map[string]json.RawMessage{}
 	if len(in) > 0 {
@@ -362,7 +367,24 @@ func withAnswers(in []byte, answers json.RawMessage) ([]byte, error) {
 		}
 	}
 
-	obj["host_answers"] = answers
+	var kept, added []json.RawMessage
+
+	if raw, ok := obj["host_answers"]; ok {
+		if err := json.Unmarshal(raw, &kept); err != nil {
+			return nil, fmt.Errorf("%w: the request's host_answers: %w", errAnswers, err)
+		}
+	}
+
+	if err := json.Unmarshal(answers, &added); err != nil {
+		return nil, fmt.Errorf("%w: %w", errAnswers, err)
+	}
+
+	merged, err := json.Marshal(mergeAnswers(kept, added))
+	if err != nil {
+		return nil, fmt.Errorf("prx: %w", err)
+	}
+
+	obj["host_answers"] = merged
 
 	out, err := json.Marshal(obj)
 	if err != nil {
@@ -370,4 +392,40 @@ func withAnswers(in []byte, answers json.RawMessage) ([]byte, error) {
 	}
 
 	return out, nil
+}
+
+// mergeAnswers are kept with added after them, an added answer with an id
+// taking the place of a kept one of the same call and id.
+func mergeAnswers(kept, added []json.RawMessage) []json.RawMessage {
+	type named struct {
+		Call string `json:"call"`
+		ID   string `json:"id"`
+	}
+
+	nameOf := func(raw json.RawMessage) named {
+		var n named
+
+		_ = json.Unmarshal(raw, &n) //nolint:errcheck // an answer of another shape has no name
+
+		return n
+	}
+
+	n := len(kept)
+
+	for _, a := range added {
+		name := nameOf(a)
+
+		i := -1
+		if name.ID != "" {
+			i = slices.IndexFunc(kept[:n], func(k json.RawMessage) bool { return nameOf(k) == name })
+		}
+
+		if i >= 0 {
+			kept[i] = a
+		} else {
+			kept = append(kept, a)
+		}
+	}
+
+	return kept
 }

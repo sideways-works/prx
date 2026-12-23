@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -199,6 +200,52 @@ func TestServeRefusesAFrameOfUnknownType(t *testing.T) {
 
 	if f := next(t, sc); f.Type != prx.FrameOut || f.ID != 5 {
 		t.Fatalf("the call after it: %+v", f)
+	}
+
+	closed(t, conn, served)
+}
+
+// A handler that asks in two rounds gets both rounds' answers in the
+// third: each round adds to the answers of the rounds before.
+func TestServeKeepsEveryRoundsAnswers(t *testing.T) {
+	conn, enc, sc, served := hostEnd(t, func(_ string, in []byte) ([]byte, error) {
+		var req struct {
+			HostAnswers []prx.HostAnswer `json:"host_answers"`
+		}
+		if err := json.Unmarshal(in, &req); err != nil {
+			return nil, fmt.Errorf("the request: %w", err)
+		}
+
+		switch len(req.HostAnswers) {
+		case 0:
+			return []byte(`{"host":[{"call":"state.get","id":"a"}]}`), nil
+		case 1:
+			return []byte(`{"host":[{"call":"state.get","id":"b"}]}`), nil
+		}
+
+		out, err := json.Marshal(req.HostAnswers)
+
+		return []byte(`{"got":` + string(out) + `}`), err
+	})
+
+	if err := enc.Encode(prx.Frame{Type: prx.FrameCall, ID: 1, Call: "route", In: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"a", "b"} {
+		f := next(t, sc)
+		if f.Type != prx.FrameHost || !strings.Contains(string(f.Host), `"id":"`+id+`"`) {
+			t.Fatalf("round %s: %+v", id, f)
+		}
+
+		if err := enc.Encode(prx.Frame{Type: prx.FrameAnswers, ID: 1, HostAnswers: json.RawMessage(`[{"call":"state.get","id":"` + id + `","answer":"` + id + `"}]`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f := next(t, sc)
+	if want := `{"got":[{"call":"state.get","id":"a","answer":"a"},{"call":"state.get","id":"b","answer":"b"}]}`; f.Type != prx.FrameOut || string(f.Out) != want {
+		t.Errorf("the last round: %+v, want %s", f, want)
 	}
 
 	closed(t, conn, served)
