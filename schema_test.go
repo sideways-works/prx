@@ -42,6 +42,7 @@ func TestParseSchemaRefuses(t *testing.T) {
 		"an empty anyOf":              `{"anyOf":[]}`,
 		"required twice":              `{"required":["a","a"]}`,
 		"trailing data":               `{} {}`,
+		"a keyword twice":             `{"type":"object","type":"string"}`,
 		"too deep":                    deep,
 		"too large":                   `{"description":"` + strings.Repeat("x", prx.MaxSchemaBytes) + `"}`,
 	} {
@@ -144,7 +145,7 @@ func TestSchemaFitsWithinBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := branches.Fits(json.RawMessage(`[` + strings.Repeat(big+",", 9) + big + `]`)); !errors.Is(err, prx.ErrFit) || !strings.Contains(err.Error(), "costs too much") {
+	if err := branches.Fits(json.RawMessage(`[` + strings.Repeat(big+",", 9) + big + `]`)); !errors.Is(err, prx.ErrFit) {
 		t.Errorf("large values compared in many branches: %v", err)
 	}
 
@@ -155,6 +156,12 @@ func TestSchemaFitsWithinBounds(t *testing.T) {
 
 	if err := integer.Fits(json.RawMessage(strings.Repeat("9", 1001))); !errors.Is(err, prx.ErrFit) {
 		t.Errorf("a number of too many digits: %v", err)
+	}
+
+	for _, dup := range []string{`{"a":1,"a":2}`, `{"a":1,"\u0061":2}`, `[{"b":{"c":1,"c":1}}]`} {
+		if err := loop.Fits(json.RawMessage(dup)); !errors.Is(err, prx.ErrFit) || !strings.Contains(err.Error(), "duplicate") {
+			t.Errorf("a value that names a key twice, %s: %v", dup, err)
+		}
 	}
 
 	if err := loop.Fits(json.RawMessage(`{`)); !errors.Is(err, prx.ErrFit) {
