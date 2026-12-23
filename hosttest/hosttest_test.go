@@ -32,6 +32,12 @@ var grants = map[hosttest.Viewer][]string{
 type kitHost struct {
 	// unpinned says an admin removed the plugin's pin
 	unpinned bool
+	// writes counts the writes the plugin's tools made, and kept are the
+	// writing tools' answers by their keys
+	writes int
+	calls  int
+	kept   map[string]keptCall
+	made   map[string]madeWrite
 }
 
 type kitPage struct {

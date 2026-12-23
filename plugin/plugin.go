@@ -45,6 +45,7 @@ type config struct {
 	elements  []prx.ElementInfo
 	mounts    []prx.MountInfo
 	calls     map[string]prx.CallHandler
+	tools     []tool
 }
 
 // Locales are the extension's words: en.json, de.json, fr.json and
@@ -134,9 +135,14 @@ func Elements(defs ...prx.ElementDef) Option {
 
 // Handle answers a call of the plugin's own, such as route or receive, as
 // a handler of rounds: an answer of {"host": [...]} asks for host calls,
-// and it runs again with their answers.
+// and it runs again with their answers, those of every round so far.
+// The operation call is the tools' ([Tool]), and Handle refuses it.
 func Handle(call string, h prx.CallHandler) Option {
 	return Option(func(c *config) error {
+		if call == prx.CallOperation {
+			return fmt.Errorf("plugin: %w: the %s call answers the plugin's tools, each added with plugin.Tool", prx.ErrTool, call)
+		}
+
 		if c.calls == nil {
 			c.calls = map[string]prx.CallHandler{}
 		}

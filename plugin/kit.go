@@ -4,9 +4,13 @@ package plugin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/sideways-works/prx"
@@ -90,6 +94,94 @@ func (k *Kit) Shows(ctx context.Context, page string, caller prx.Caller, props m
 	}
 
 	return yes, nil
+}
+
+// maxRounds bounds the rounds of host calls of one tool's call, as a host
+// does.
+const maxRounds = 8
+
+var errRounds = errors.New("plugin: the tool still asks for host calls after eight rounds")
+
+// Operate calls a tool as the host does once it checked the call: each
+// round's host calls go to the kit's host, and the tool runs again with
+// the answers of every round so far, until it answers its output or its
+// refusal. call.Protocol is prx.OperationProtocol when it is 0.
+func (k *Kit) Operate(call prx.OperationCall) (prx.OperationAnswer, error) {
+	if call.Protocol == 0 {
+		call.Protocol = prx.OperationProtocol
+	}
+
+	for round := 0; ; round++ {
+		in, err := json.Marshal(call)
+		if err != nil {
+			return prx.OperationAnswer{}, fmt.Errorf("plugin: %w", err)
+		}
+
+		out, err := k.Plugin.handle(prx.CallOperation, in)
+		if err != nil {
+			return prx.OperationAnswer{}, err
+		}
+
+		var a prx.OperationAnswer
+		if err := json.Unmarshal(out, &a); err != nil {
+			return prx.OperationAnswer{}, fmt.Errorf("plugin: the answer: %w", err)
+		}
+
+		if len(a.Host) == 0 {
+			return a, nil
+		}
+
+		if round == maxRounds {
+			return prx.OperationAnswer{}, errRounds
+		}
+
+		call.HostAnswers = k.answers(call.HostAnswers, a.Host)
+	}
+}
+
+// answers are kept with the kit's host's answers to asks after them, as
+// the socket keeps them: an answer with an id takes the place of a kept
+// one of the same call and id.
+func (k *Kit) answers(kept []prx.HostAnswer, asks []prx.HostCall) []prx.HostAnswer {
+	n := len(kept)
+
+	for _, c := range asks {
+		if c.ID == "" {
+			// named by what it asks, as the socket names an ask without
+			// an id (from the ask's own bytes there, so the two names
+			// differ)
+			raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings, numbers and JSON
+			sum := sha256.Sum256(raw)
+			c.ID = "r-" + hex.EncodeToString(sum[:8])
+		}
+
+		a := k.answer(c)
+
+		i := -1
+		if a.ID != "" {
+			i = slices.IndexFunc(kept[:n], func(o prx.HostAnswer) bool { return o.Call == a.Call && o.ID == a.ID })
+		}
+
+		if i >= 0 {
+			kept[i] = a
+		} else {
+			kept = append(kept, a)
+		}
+	}
+
+	return kept
+}
+
+// answer is the kit's host's answer to one host call, named as the call.
+func (k *Kit) answer(c prx.HostCall) prx.HostAnswer {
+	if k.Host == nil {
+		return prx.HostAnswer{Call: c.Call, ID: c.ID, Error: "the test has no host"}
+	}
+
+	a := k.Host(c)
+	a.Call, a.ID = c.Call, c.ID
+
+	return a
 }
 
 // KitPage is a page the kit opened: what the host keeps of it.
