@@ -37,40 +37,10 @@ func (h *kitHost) Writes(testing.TB) int { return h.writes }
 
 func (h *kitHost) Calls(testing.TB) int { return h.calls }
 
-// tools are the reference plugin's tools as its describe lists them, the
-// mcp checked as a host checks it at install.
-func tools(tb testing.TB) []prx.ToolInfo {
-	tb.Helper()
-
-	p, err := plugin.New(hosttest.App, hosttest.Options()...)
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	raw, err := p.Describe()
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	var d struct {
-		Name string  `json:"name"`
-		MCP  prx.MCP `json:"mcp"`
-	}
-	if err := json.Unmarshal(raw, &d); err != nil {
-		tb.Fatal(err)
-	}
-
-	if err := d.MCP.Check(d.Name, prx.ToolHost{Places: []string{prx.PlaceInstance}, Permissions: []string{hosttest.Read, hosttest.Write}}); err != nil {
-		tb.Fatal(err)
-	}
-
-	return d.MCP.Tools
-}
-
 func (h *kitHost) Operate(tb testing.TB, tool string, as hosttest.Viewer, input json.RawMessage, key string) hosttest.Operated {
 	tb.Helper()
 
-	all := tools(tb)
+	all := h.tools.MCP.Tools
 
 	i := slices.IndexFunc(all, func(t prx.ToolInfo) bool { return t.Name == tool })
 	if i < 0 {
@@ -91,7 +61,7 @@ func (h *kitHost) Operate(tb testing.TB, tool string, as hosttest.Viewer, input 
 		return hosttest.Operated{Code: prx.OperationInvalid}
 	}
 
-	scope := strings.Join([]string{string(as), hosttest.Name, tool, prx.PlaceInstance, key}, "\x00")
+	scope := strings.Join([]string{string(as), hosttest.ToolsName, tool, prx.PlaceInstance, key}, "\x00")
 	if k, ok := h.kept[scope]; ok && info.Writes {
 		if k.input != string(input) {
 			return hosttest.Operated{Code: prx.OperationConflict}
@@ -121,7 +91,7 @@ func (h *kitHost) operate(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSche
 
 	h.calls++
 
-	k, err := plugin.NewKit(hosttest.App, func(c prx.HostCall) prx.HostAnswer { return h.answer(info, as, scope, c) }, nil, hosttest.Options()...)
+	k, err := plugin.NewKit(hosttest.ToolsApp, func(c prx.HostCall) prx.HostAnswer { return h.answer(info, as, scope, c) }, nil, h.toolsOptions...)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -189,13 +159,13 @@ func (h *kitHost) answer(info prx.ToolInfo, as hosttest.Viewer, scope string, c 
 	return a
 }
 
-// Handled runs the plugin's own call on its command line, as a host that
+// Handled runs the tools plugin's own call on its command line, as a host that
 // runs each round as a program does, every round with the answers of the
 // rounds before.
 func (h *kitHost) Handled(tb testing.TB, as hosttest.Viewer, in json.RawMessage) (json.RawMessage, bool) {
 	tb.Helper()
 
-	p, err := plugin.New(hosttest.App, hosttest.Options()...)
+	p, err := plugin.New(hosttest.ToolsApp, h.toolsOptions...)
 	if err != nil {
 		tb.Fatal(err)
 	}

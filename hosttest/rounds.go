@@ -8,7 +8,7 @@ import (
 // Rounds is a host that runs a plugin's own calls ([plugin.Handle]: a
 // route's, a receive's) in rounds of host calls.
 type Rounds interface {
-	// Handled runs the reference plugin's call [CallRounds] for as, with
+	// Handled runs the tools plugin's call [CallRounds] for as, with
 	// the request in: the host passes CallRounds, as the call's name, to
 	// the same code that runs the plugin's routes' and receives' calls,
 	// its rounds included, each host call made as as. It answers the

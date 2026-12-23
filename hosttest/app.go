@@ -1,6 +1,7 @@
 // Package hosttest is the conformance kit for a host of prx plugins: a
-// reference plugin ([App]) and the checks ([Run]) a host runs against
-// itself, in its own tests, to prove it hosts plugins as prx expects.
+// reference plugin ([App]), its tools plugin ([ToolsApp]) and the checks
+// ([Run]) a host runs against itself, in its own tests, to prove it hosts
+// plugins as prx expects.
 //
 // The host installs the reference plugin as it installs any other, its
 // program being [Main] (often the test binary itself), approves its own
@@ -8,7 +9,9 @@
 // the kit's viewers and [Write] to [Writer] alone, and answers
 // [Host]: it opens the plugin's pages and sends their events as a
 // browser would, and mounts its elements at its points, through the
-// host's own API. The kit names no roles: the
+// host's own API. A host that answers [Operations] or [Rounds] installs
+// the tools plugin beside it, its program being [ToolsMain], and grants
+// its accesses alike. The kit names no roles: the
 // host grants the accesses as it grants any plugin's, in its own words.
 //
 //	func TestHostsPrxPlugins(t *testing.T) {
@@ -172,14 +175,11 @@ func Options() []plugin.Option {
 			prx.DefineElement(ElementTag, ElementProps...).Sends("change"),
 			prx.DefineElement(PanelTag, PropItem).Needs(Write).Mount(PointPanel, "", "Panel", map[string]string{"de": "Tafel"}),
 		),
-		plugin.Tool(ReadTool, readRecord),
-		plugin.Tool(WriteTool, writeRecord),
-		plugin.Handle(CallRounds, roundsCall),
 	}
 }
 
-// Main runs the reference plugin as its program: describe, ui, operation
-// and serve <socket>, as any plugin built on prx.
+// Main runs the reference plugin as its program: describe, ui and serve
+// <socket>, as any plugin built on prx.
 func Main() { plugin.Init(App, Options()...) }
 
 // counter is a count that a holder of Write adds to on the server, that

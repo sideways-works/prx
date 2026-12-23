@@ -5,11 +5,52 @@ import (
 	"fmt"
 
 	"github.com/sideways-works/prx"
+	"github.com/sideways-works/prx/plugin"
 )
 
-// The reference plugin's tools, which a host that offers operations
-// offers as <plugin>.<tool> at [prx.PlaceInstance]. Neither names a write
-// scope: the writing tool writes the plugin's own records alone.
+// The tools plugin's name and kind, as describe says them: the reference
+// plugin's twin of kind operation, which has its tools and its own call
+// and no pages, so a host that offers tools on plugins of that kind alone
+// installs it as it installs any. Its version is [Version], and its tools
+// need [Read] and [Write], which its manifest declares as the reference
+// plugin's does.
+const (
+	ToolsName = "prx-conformance-tools"
+	ToolsKind = "operation"
+)
+
+// ToolsApp is the tools plugin's root, a list of no pages: an empty list,
+// as a root that lists none at all is refused.
+func ToolsApp(*prx.Ctx) prx.Node {
+	// prx:use-client
+	return prx.Pages([]prx.PageDef{}...)
+}
+
+// ToolsOptions are the tools plugin's options to plugin.Init, its kind
+// [ToolsKind].
+func ToolsOptions() []plugin.Option { return ToolsOptionsOfKind(ToolsKind) }
+
+// ToolsOptionsOfKind are the tools plugin's options with describe naming
+// kind: for a host that offers tools on a plugin of any kind and has no
+// kind operation, which installs the tools plugin as a kind of its own
+// that may have tools, such as extension.
+func ToolsOptionsOfKind(kind string) []plugin.Option {
+	return []plugin.Option{
+		plugin.Describe(map[string]any{"name": ToolsName, "kind": kind, "version": Version}),
+		plugin.Tool(ReadTool, readRecord),
+		plugin.Tool(WriteTool, writeRecord),
+		plugin.Handle(CallRounds, roundsCall),
+	}
+}
+
+// ToolsMain runs the tools plugin as its program: describe, operation and
+// its own call [CallRounds], as any plugin built on prx.
+func ToolsMain() { plugin.Init(ToolsApp, ToolsOptions()...) }
+
+// The tools plugin's tools, which a host that offers operations offers
+// as <plugin>.<tool> ([ToolsName].record.read) at [prx.PlaceInstance].
+// Neither names a write scope: the writing tool writes the plugin's own
+// records alone.
 var (
 	// ReadTool reads: it asks the host whether the caller holds [Read]
 	// (page.require), then answers the words it was given and the place
@@ -41,7 +82,7 @@ var (
 	}
 )
 
-// ToolInput is the input of the reference plugin's tools: Q is the
+// ToolInput is the input of the tools plugin's tools: Q is the
 // reading tool's words and Note the writing tool's; Write, a host call
 // that writes ([Operations.Write]), is the write the tool makes; and
 // BadOutput asks the reading tool for an output its schema refuses;
@@ -55,7 +96,7 @@ type ToolInput struct {
 	CrashAfterWrite bool          `json:"crash_after_write,omitempty"`
 }
 
-// ToolOutput is the output of the reference plugin's tools: the words or
+// ToolOutput is the output of the tools plugin's tools: the words or
 // the note given, the kind of place the tool ran at, and whether the
 // write it made went through.
 type ToolOutput struct {
@@ -153,7 +194,7 @@ func failed(err error) prx.OperationAnswer {
 	return prx.OperationAnswer{Error: &prx.OperationError{Code: prx.OperationFailed, Message: fmt.Sprintf("hosttest: %v", err)}}
 }
 
-// CallRounds is the reference plugin's own call ([plugin.Handle]) that a
+// CallRounds is the tools plugin's own call ([plugin.Handle]) that a
 // host runs as it runs a route's or a receive's: it asks whether the
 // caller holds [Read], then in a round of its own whether they hold
 // [Write], and answers both ([RoundsAnswer]). It needs both rounds'

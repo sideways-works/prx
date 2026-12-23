@@ -14,7 +14,7 @@ import (
 	"github.com/sideways-works/prx/plugin"
 )
 
-// opsHost offers the reference plugin's tools, and runs its own calls, as
+// opsHost offers the tools plugin's tools, and runs its own calls, as
 // hosting says, in the test's own process and on the plugin's command
 // line, but for the one check lax names, which it skips.
 type opsHost struct {
@@ -60,7 +60,7 @@ func (h *opsHost) install(tb testing.TB) *prx.MCP {
 		return h.mcp
 	}
 
-	p, err := plugin.New(App, Options()...)
+	p, err := plugin.New(ToolsApp, ToolsOptions()...)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func (h *opsHost) Operate(tb testing.TB, tool string, as Viewer, input json.RawM
 		return Operated{Code: code}
 	}
 
-	scope := strings.Join([]string{string(as), Name, tool, prx.PlaceInstance, key}, "\x00")
+	scope := strings.Join([]string{string(as), ToolsName, tool, prx.PlaceInstance, key}, "\x00")
 	if k, ok := h.kept[scope]; ok && info.Writes && h.lax != "once" {
 		if k.input != string(input) {
 			return Operated{Code: prx.OperationConflict}
@@ -217,7 +217,7 @@ func runOnce(tb testing.TB, name string, call any) (out []byte, ok bool) {
 		tb.Fatal(err)
 	}
 
-	p, err := plugin.New(App, Options()...)
+	p, err := plugin.New(ToolsApp, ToolsOptions()...)
 	if err != nil {
 		tb.Fatal(err)
 	}
