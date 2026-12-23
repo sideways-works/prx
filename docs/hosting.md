@@ -143,6 +143,8 @@ object to it (`prx.Described`):
   `tag`, the `props` and `events` it takes and sends, and the `access` a
   viewer needs for the host to mount it at a point.
 
+describe's `mcp` lists the plugin's tools (see "Operations").
+
 A host MUST run describe on the verified pin, sandboxed, and keep its
 answer with the install. A plugin declares its own accesses in its
 manifest (`permissions`, read by `plugmanifest`); see "Roles".
@@ -249,8 +251,11 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
   calls the round needs (`prx.Context.Host` answers `prx.ErrPending` for
   one not answered yet), and the runtime asks them in one `host` frame.
   The host answers them, and the handler runs again with
-  `host_answers`. A host MUST answer up to eight rounds of one call and
-  fail the call after the eighth.
+  `host_answers`: the answers of every round so far, each round's after
+  the last's, so a handler that asks in two rounds keeps the first
+  round's answers. Over the socket the runtime keeps them; a host that
+  runs a call on the command line sends them all. A host MUST answer up
+  to eight rounds of one call and fail the call after the eighth.
 - A host MUST make each distinct host call once per call it started (a
   `ui` call with all its asks and rounds) and answer its repeats from what
   it kept, so a call never reads twice and every ask sees the same
@@ -262,40 +267,180 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
 A plugin's tools are operations it adds to its host: describe lists them
 under `mcp.tools` (`prx.ToolInfo`, set with `plugin.Tool`), each with its
 name, what it does, the JSON Schemas of its input and output, the access
-it needs, the place it runs at (`repo`, `org` or `instance`), whether it
-writes, and examples.
+it needs, the kind of place it runs at, whether it writes and with which
+write scopes, and examples.
 
-- A host MUST refuse, at install, a describe whose tools don't check
-  (`prx.CheckTools`): a name that isn't lower-case words joined by dots or
-  hyphens, two tools of one name, no description, no access, another
-  place, a schema that isn't an object.
+Operations are OPTIONAL for hosts. A host that doesn't offer them offers
+no plugin's tools in any form and never makes the `operation` call; it
+SHOULD tell an admin installing a plugin with tools that it doesn't offer
+them, and installs the rest of the plugin as it would without them. Every
+MUST below holds for a host that offers tools.
+
+### The contract's version
+
+- describe's `mcp.protocol` is the operation contract's version,
+  `prx.OperationProtocol` (1), which moves on its own, apart from `ui`'s
+  `protocol`. A host MUST refuse, at install, an `mcp` without one and one
+  above the version it speaks.
+- A host MUST send the plugin's own `mcp.protocol` in every call's
+  `protocol`. The plugin's runtime answers a call of another version as
+  `failed`.
+
+### At install
+
+A host MUST refuse, at install, a plugin whose tools don't check
+(`prx.MCP.Check`, with the host's places and the plugin's manifest):
+
+- at most `prx.MaxTools` (64) tools, of names of lower-case words joined
+  by dots or hyphens, each once; the full name `<plugin>.<tool>` at most
+  `prx.MaxToolName` (64) characters;
+- a description of at most `prx.MaxToolDescription` (2048) bytes;
+- an access that is a permission the plugin's manifest declares
+  (`permissions`);
+- a place the host offers tools at (below);
+- write scopes for a writing tool alone, each one the manifest's `writes`
+  asks for. A writing tool that names none writes the plugin's own
+  records alone;
+- schemas prx reads (`prx.ParseSchema`) whose type is `"object"`;
+- at most `prx.MaxToolExamples` (8) examples, each input and output at
+  most `prx.MaxToolExampleBytes` (16 KiB) and fitting the schemas. A host
+  shows examples to callers and never runs one.
+
+What install and approval screens show (below) includes each tool, with
+its access, its place, whether it writes and its scopes.
+
+### Schemas
+
+A tool's schemas are JSON Schema 2020-12, in the closed part `prx.Schema`
+documents: types, enums and constants, bounds on numbers, strings, arrays
+and objects, properties, `allOf`, `anyOf`, `oneOf`, `not`, `$defs`, and
+`$ref` to a schema of the same document as a JSON pointer (`#/$defs/…`).
+Every other keyword is refused, `$id`, `$anchor`, `$dynamicRef` and a
+`$ref` to another document among them, so checking a value never fetches
+anything; and so is `pattern`, whose regular expressions differ between
+validators. `$schema`, where a schema has one, is
+`https://json-schema.org/draft/2020-12/schema`, at the root alone. A
+schema is at most `prx.MaxSchemaBytes` (64 KiB) and nests at most
+`prx.MaxSchemaDepth` (32) deep. `format` is an annotation and constrains
+nothing.
+
+A host MAY check values with its own validator of 2020-12 or with prx's
+(`prx.ToolSchemas.CheckInput`, `CheckOutput`); both agree on every schema
+prx reads.
+
+### Places
+
+A tool runs at a place: a kind of the host's own records, such as `repo`,
+`org`, `instance`, `pipeline` or `team`. prx checks a place's form alone
+(lower-case words joined by underscores or hyphens). Each host lists in
+its own plugin docs the kinds of place it offers tools at, and refuses at
+install, saying so, a tool at a place it doesn't offer. Hosts use the same
+name for the same place (`prx.PlaceRepo`, `prx.PlaceOrg`,
+`prx.PlaceInstance`).
+
+### A call
+
 - A host offers each tool under the plugin's name, `<plugin>.<tool>`, in
-  its API and MAY offer it as a command and an MCP tool. It MUST resolve
-  the place from the caller's request and check the tool's access there,
-  as the caller, before the plugin runs, and MUST check the input against
-  the tool's input schema first, refusing what doesn't fit without a call.
+  its API and MAY offer it as a command and an MCP tool.
+- Before the plugin runs, in this order, a host MUST:
+  1. resolve the place from the caller's request: a record of the tool's
+     kind of place, refusing the call as `not_found` when there is none,
+     or the tool is no tool of an installed plugin's;
+  2. check the caller holds the tool's access at that place, refusing the
+     call as `forbidden` otherwise;
+  3. for a writing tool, check the caller's idempotency key (below),
+     refusing the call as `invalid` without one or with one of another
+     form;
+  4. check the input is at most `prx.MaxOperationInput` (1 MiB) and fits
+     the tool's input schema, refusing it as `invalid` otherwise.
+
+  A call refused at any step never reaches the plugin.
 - The call is `operation` (`prx.CallOperation`), a `prx.OperationCall`:
-  the tool, the input, the place with what the host tells the plugin of
-  it (`props`, as a page's), the caller (`prx.Caller`, for words alone),
-  and for a writing tool the caller's idempotency key. A host MUST require
-  an idempotency key for a writing tool, and MUST NOT run it twice for one
-  key and one input. The plugin never sees a credential.
-- The answer is a `prx.OperationAnswer`: the output, host calls to make
-  first (rounds, as a handler's: the tool runs again with
-  `host_answers`), or an error with its code (`invalid`, `not_found`,
-  `conflict`, `failed`). A host MUST check the output against the tool's
-  output schema and answer a mismatch as `failed`, logged for an admin,
-  never as the tool's output. A tool that doesn't write MUST NOT write
-  through host calls.
-- A host records every call: the plugin, the tool, the place, the caller
-  and how it went.
+  the protocol, the tool, the input, the place with what the host tells
+  the plugin of it (`props`, as a page's), the caller (`prx.Caller`, for
+  words alone), and for a writing tool the caller's idempotency key. The
+  plugin never sees a credential.
+- The plugin's runtime checks the call again and answers `failed`, the
+  host's failure, for a place of another kind than the tool's, a writing
+  tool's call without a key, or input its schema refuses.
+
+### The answer
+
+- The answer is a `prx.OperationAnswer` of exactly one of: the output;
+  host calls to make first (rounds, as a handler's: the tool runs again
+  with the answers of every round so far in `host_answers`); or an error
+  with its code (`invalid`, `not_found`, `conflict`, `failed`).
+  `prx.OperationAnswer.Check` says whether an answer holds one. An answer
+  with none, or more than one, is the plugin's failure: a host MUST answer
+  it as `failed`.
+- A host MUST read an error code no tool answers with as `failed`
+  (`prx.OperationCodeOf`). A tool never answers `forbidden`: access is the
+  host's.
+- A host MUST check the output: at most `prx.MaxOperationOutput` (1 MiB),
+  a JSON object, fitting the tool's output schema, or any JSON object for
+  a tool without one. It MUST answer an output that fails the check as
+  `failed`, logged for an admin, never as the tool's output.
+- The codes reach the caller in the host's words: `forbidden` and
+  `not_found` as the host's API says them, `invalid` as a request it
+  can't take, `conflict` as one to retry after reading anew, `failed` as
+  the host's or the plugin's failure.
+
+### Writes
+
+- A host MUST refuse every host call that writes from a tool that doesn't
+  write (see "Writes and scopes"). The refusal reaches the tool as the
+  host call's error.
+- A writing tool's writes hold the scopes the tool names, among those an
+  admin approved; a write of another scope is refused as any plugin's.
+  The plugin's own records need no scope.
+- A host MUST NOT offer the tools of a pin from an unreviewed change,
+  such as a plugin pinned by a proposed change, in any form.
+- A host MUST NOT run a writing tool for a caller acting with a
+  credential handed to code from an unreviewed change, such as the token
+  of a build of a proposed change: it refuses the call as `forbidden`.
+
+### Idempotency
+
+A writing tool takes an idempotency key, the caller's. A host MUST:
+
+- refuse a writing tool's call without a key, or with one that isn't 1 to
+  255 characters of visible ASCII (`prx.CheckIdempotencyKey`), as
+  `invalid`;
+- hold each key for one caller, plugin, tool and place: the same key from
+  another caller, or for another tool or place, is another key;
+- answer a key again with another input as `conflict`, without a call;
+- answer a key whose call finished with the answer it gave (the output,
+  the tool's error, or `failed` for an output that failed its check),
+  kept, without a call, for at least 24 hours after it finished. A call
+  refused before the plugin ran holds no key;
+- answer a key whose call is still running as `conflict`, without a
+  call;
+- make each write host call of the call idempotent under the key: the
+  write carries a key of its own made of the call's key and the host
+  call's id, so a write asked again under the same key is made once.
+
+A run that ends without an answer (its deadline, its process ending)
+leaves the key free: a retry with the same key runs the tool again, and
+the writes the first run made are not made again, since the tool asks
+them under the same ids. A tool gives each write host call an id of its
+own that a retry asks again (`plugin.ToolFunc`).
+
+### Audit
+
+A host MUST record every call of a tool, refused ones included: the
+plugin and its pin, the tool, the place, the caller, the idempotency key
+of a writing tool, the writes it made, and how it went (the code, and for
+`failed` why). The record MUST NOT hold the input or the output in the
+clear: at most their SHA-256 and size. A host that keeps an answer for a
+key keeps it for that alone, and drops it with the key.
 
 ## Writes and scopes
 
 - A render only reads. A host MUST refuse a host call that writes when it
   comes from a render, a `read`, a `notify` or anything other than an
   event's action that its page lists in `writes` (describe checks that
-  `writes` names declared actions). The refusal reaches the plugin as the
+  `writes` names declared actions) or an `operation` of a tool that writes
+  (`mcp.tools[].writes`, see "Operations"). The refusal reaches the plugin as the
   call's error; the plugin's runtime refuses such writes on its own side
   too.
 - Beyond its own records, a plugin writes the host's data only with
@@ -319,7 +464,9 @@ writes, and examples.
   in the space its process serves, holding only the operations of its
   approved scopes there and never the install's.
 - Code from an unreviewed change, such as a plugin or a check pinned by a
-  proposed change, MUST NOT hold a credential or a secret that writes. No
+  proposed change, MUST NOT hold a credential or a secret that writes. A
+  pin from an unreviewed change has none of its tools offered, and no
+  writing tool runs for a credential such code holds (see "Operations"). No
   plugin process holds a host credential at all: every write is a host
   call the host checks.
 
@@ -494,6 +641,8 @@ A host MUST record, each with who, when and why when one is given:
 - each danger mode change, the operator's switch included;
 - each refused page event, refused host call and refused write, with the
   viewer, the plugin, the page and action or call, and why;
+- each call of a plugin's tool, refused ones included, without its input
+  or output (see "Operations");
 - each interceptor's refusal, with its reason.
 
 A host MUST answer a "why" query, in its UI and in its API or CLI, that
@@ -558,7 +707,9 @@ admin's language:
 
 - its name, version, source and pin (the checksum);
 - what it adds: its pages and where they mount, its routes, its
-  interceptors, and the accesses it declares with their default roles;
+  interceptors, its tools (each with its access, its place, whether it
+  writes and its scopes) where the host offers operations, and the
+  accesses it declares with their default roles;
 - each egress host and private address it asks for;
 - each secret it asks for, with why and whether it writes;
 - each write scope it asks for, with why;
@@ -854,12 +1005,14 @@ mounted at a file view's point; its README says what a host does for it.
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
-(an optional part of `hosttest`: `Again`, `Approvals`, `Pins`,
-`Session`, `UIRequests`) is
-skipped, naming the MUST it covers and the method; a host that conforms
-answers them all. The host approves the reference plugin's own code and
-grants it no trust; `Approvals` looks at the unapproved and the trusted
-plugin on its own.
+(an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
+`Pins`, `Session`, `UIRequests`) is skipped, naming the MUST it covers
+and the method; a host that conforms answers them all, `Operations`
+where it offers operations. The host approves the reference plugin's own
+code and grants it no trust; `Approvals` looks at the unapproved and the
+trusted plugin on its own. A host that offers operations offers the
+reference plugin's two tools at `instance`; neither names a write scope,
+so the plugin asks for none.
 
 These MUSTs are out of the kit's reach, so each host's own tests and
 review keep them:
@@ -882,4 +1035,9 @@ review keep them:
   name one;
 - interceptors, routes, audit records and the "why" query: their shapes
   are each host's own;
+- of operations: the install checks of a plugin's tools (the kit installs
+  one plugin), the unreviewed-change rules, the order of a call's checks
+  beyond what refusing it before the plugin runs shows, how long a key is
+  kept, a key held while its call runs, a run that ends without an answer,
+  and what a call's audit record holds;
 - what install and approval screens show.

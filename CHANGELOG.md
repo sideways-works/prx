@@ -8,13 +8,44 @@ version line.
 ### Operations: a plugin's tools
 
 - New: `prx.CallOperation`, the call that runs one of a plugin's tools,
-  with `prx.OperationCall` (tool, input, place, caller, idempotency key,
-  host answers) and `prx.OperationAnswer` (output, host calls, or an
-  `prx.OperationError` with its code).
-- New: describe's `mcp.tools` (`prx.MCP`, `prx.ToolInfo`, `prx.CheckTools`)
-  and `plugin.Tool`, which lists a tool and answers its calls.
-- Hosting: "Operations" says what a host checks before and after a tool
-  runs.
+  with `prx.OperationCall` (protocol, tool, input, place, caller,
+  idempotency key, host answers) and `prx.OperationAnswer` (exactly one of
+  an output, host calls, or an `prx.OperationError` with its code).
+- New: describe's `mcp` (`prx.MCP`: `protocol`, `prx.OperationProtocol`,
+  which moves apart from `prx.Protocol`, and `tools`, each a
+  `prx.ToolInfo`) and `plugin.Tool`, which lists a tool and answers its
+  calls. The runtime answers `failed` for a call the host should have
+  refused (another operation protocol, a place of another kind, a writing
+  tool without an idempotency key, input its schema refuses) and for a
+  tool's answer that breaks the contract, and reads an unknown error code
+  as `failed`.
+- New: `prx.Schema` (`prx.ParseSchema`, `Fits`), a validator of the
+  closed part of JSON Schema 2020-12 a tool's schemas are written in:
+  no `$id`, no `$ref` outside the document, no `pattern`, within
+  `prx.MaxSchemaBytes` and `prx.MaxSchemaDepth`.
+- New: the checks a host makes, `prx.ToolInfo.Check`, `prx.CheckTools`,
+  `prx.MCP.Check` (against the host's places, the manifest's permissions
+  and writes), `prx.ToolSchemas` (`CheckInput`, `CheckOutput`),
+  `prx.OperationAnswer.Check`, `prx.OperationCodeOf` and
+  `prx.CheckIdempotencyKey`, and the bounds they keep.
+- New: `plugin.Kit.Operate` runs a tool's rounds in a test.
+- Hosting: "Operations" is OPTIONAL for hosts and says what one that
+  offers tools checks at install, before and after each call, for writes,
+  idempotency and audit; places are each host's own, prx checks their
+  form.
+- hosttest: the reference plugin has a reading and a writing tool
+  (`hosttest.ReadTool`, `hosttest.WriteTool`), and `hosttest.Operations`
+  checks a host that offers them. A host that doesn't offer operations
+  installs the reference plugin as before.
+- `plugin.Handle` refuses the `operation` call, which belongs to
+  `plugin.Tool`.
+
+### Every round's host answers
+
+- Fix: a handler of rounds over the socket got only the last round's
+  host answers, so one that asked in two rounds lost the first round's.
+  Each round's request now carries the answers of every round so far, an
+  answer of the same call and id taking the place of the one before.
 
 ## v0.4.2
 

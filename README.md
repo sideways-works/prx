@@ -177,7 +177,7 @@ The checks are:
   element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
   and the page goes on.
 
-Five checks need an optional part of the host, and are skipped, saying
+Six checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
@@ -185,6 +185,18 @@ so, when the host doesn't answer it:
   naming the plugin, when the plugin is trusted; and a trusted module's
   element at a point mounts in the page where the host offers trust,
   framed where it doesn't;
+- `hosttest.Operations`, for a host that offers a plugin's tools: the
+  reference plugin's reading tool (`hosttest.ReadTool`) and writing tool
+  (`hosttest.WriteTool`), at `instance`, through the host's API. A tool
+  runs at the place the host resolved; a caller without its access is
+  refused as `forbidden`, input its schema refuses as `invalid`, each
+  before the plugin runs and with no write made; an output its schema
+  refuses is `failed`; a tool the plugin doesn't have is `not_found`; a
+  writing tool's call without an idempotency key, or with one of another
+  form, is `invalid`; one key runs a writing tool once and answers again
+  what it answered, another input under it is a `conflict`; and a reading
+  tool's write is refused. The host names a write of the plugin's own
+  records (`Operations.Write`) and counts the writes it made;
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;
 - `hosttest.Session`, on a page: an event after the viewer signed out
