@@ -1058,9 +1058,9 @@ mounted at a file view's point; its README says what a host does for it.
 ## Conformance
 
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
-API, with the reference plugin, and the tools plugin beside it (below),
-installed as any plugin is. The README
-lists the checks. A check that needs a method the host doesn't answer
+API, with the reference plugin installed as any plugin is, and, when it
+answers `Operations` or `Rounds`, the tools plugin beside it (below). The
+README lists the checks. A check that needs a method the host doesn't answer
 (an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
 `Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST
 it covers and the method; a host that conforms answers them all,
@@ -1079,12 +1079,14 @@ mounts, UI of its own or release files. It is of kind `operation`
 kind alone installs it; a host that offers tools on a plugin of any kind
 installs it as it is, or, when it has no kind `operation`, as a kind of
 its own that may have tools, such as `extension`
-(`hosttest.ToolsOptionsOfKind`). A host that answers `Operations` or
-`Rounds` installs the tools plugin beside the reference plugin, as any
-plugin is, its manifest declaring the same two permissions, which it
-grants to the kit's viewers as it grants the reference plugin's. A host
-that offers operations offers the tools plugin's two tools at
-`instance`; neither names a write scope, so the plugin asks for none.
+(`hosttest.ToolsOptionsOfKind`, run as `hosttest.ToolsMainOfKind`). A
+host that answers `Operations` or `Rounds` installs the tools plugin
+beside the reference plugin, as any plugin is, its manifest declaring the
+same two permissions, which it grants to the kit's viewers as it grants
+the reference plugin's. A host that offers operations offers the tools
+plugin's two tools at `instance`; neither names a write scope, so the
+plugin asks for none. The tools plugin, as the reference plugin, is for
+tests alone.
 
 These MUSTs are out of the kit's reach, so each host's own tests and
 review keep them:

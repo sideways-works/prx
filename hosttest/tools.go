@@ -44,8 +44,14 @@ func ToolsOptionsOfKind(kind string) []plugin.Option {
 }
 
 // ToolsMain runs the tools plugin as its program: describe, operation and
-// its own call [CallRounds], as any plugin built on prx.
-func ToolsMain() { plugin.Init(ToolsApp, ToolsOptions()...) }
+// its own call [CallRounds], as any plugin built on prx. Its describe
+// names the kind [ToolsKind].
+func ToolsMain() { ToolsMainOfKind(ToolsKind) }
+
+// ToolsMainOfKind runs the tools plugin as ToolsMain does, its describe
+// naming kind ([ToolsOptionsOfKind]): the program of a host without the
+// kind operation.
+func ToolsMainOfKind(kind string) { plugin.Init(ToolsApp, ToolsOptionsOfKind(kind)...) }
 
 // The tools plugin's tools, which a host that offers operations offers
 // as <plugin>.<tool> ([ToolsName].record.read) at [prx.PlaceInstance].

@@ -146,7 +146,8 @@ installs it. A host that answers `hosttest.Operations` or
 any plugin: its manifest declares the same two permissions, granted
 alike. A host that offers tools on a plugin of any kind installs it as it
 is, or, when it has no kind `operation`, as a kind of its own that may
-have tools, such as `extension` (`hosttest.ToolsOptionsOfKind`). Then the
+have tools, such as `extension` (`hosttest.ToolsMainOfKind`). Like the
+reference plugin, the tools plugin is for tests alone. Then the
 host implements `hosttest.Host` over its own API and calls
 `hosttest.Run`:
 

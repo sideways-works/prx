@@ -13,22 +13,27 @@ version line.
 - New: the tools plugin, the reference plugin's twin of kind `operation`
   (`hosttest.ToolsName`, `hosttest.ToolsKind`, `hosttest.ToolsApp`,
   `hosttest.ToolsOptions`, `hosttest.ToolsOptionsOfKind`, run as
-  `hosttest.ToolsMain` or the
+  `hosttest.ToolsMain`, `hosttest.ToolsMainOfKind` or the
   `prx-conformance-tools` command), with `hosttest.ReadTool`,
   `hosttest.WriteTool` and `hosttest.CallRounds`, and no pages, mounts,
   UI of its own or release files. Its tools need `conformance:read` and
   `conformance:write`, which its manifest declares as the reference
-  plugin's does.
-- Breaking, for a host that answers `hosttest.Operations` or
-  `hosttest.Rounds`: the reference plugin has no tools and no
-  `conformance.rounds` call now. The host installs the tools plugin beside
-  it, as it installs any plugin, grants its accesses as it grants the
-  reference plugin's, and sends `Operate` and `Handled` to it
+  plugin's does. It is for tests alone.
+- Breaking, in a patch release, for every user of `hosttest`:
+  `hosttest.Options()`, `hosttest.App` and `hosttest.Main` no longer have
+  the tools (`hosttest.ReadTool`, `hosttest.WriteTool`) or the
+  `conformance.rounds` call. Code that expects them there, in its describe
+  or its install, finds them in `hosttest.ToolsOptions()` alone.
+- Breaking, and seen only at run time: a host's `Operations.Operate` and
+  `Rounds.Handled` still compile, but sent to the reference plugin they
+  reach a plugin without the tools or the call. A host that answers
+  either installs the tools plugin beside the reference plugin, as it
+  installs any plugin, grants its accesses as it grants the reference
+  plugin's, and sends `Operate` and `Handled` to it
   (`prx-conformance-tools.record.read`, `prx-conformance-tools.record.write`).
   A host that offers tools on a plugin of any kind installs it as it is,
   or, when it has no kind `operation`, as a kind of its own that may have
-  tools, such as `extension`, its describe from
-  `hosttest.ToolsOptionsOfKind`.
+  tools, such as `extension`, run as `hosttest.ToolsMainOfKind`.
 - A host that answers neither installs the reference plugin alone, as
   before.
 

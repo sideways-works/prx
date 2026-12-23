@@ -11,6 +11,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
@@ -557,4 +559,43 @@ func (h *kitHost) Trusted(tb testing.TB) hosttest.Frame {
 	tb.Helper()
 
 	return h.Frame(tb)
+}
+
+// toolsKindEnv names the kind the test binary, run again, describes the
+// tools plugin as, "" for ToolsMain's own.
+const toolsKindEnv = "HOSTTEST_TOOLS_MAIN_KIND"
+
+// ToolsMain describes the tools plugin as of kind operation, and
+// ToolsMainOfKind as of the kind it is given, its tools and call the same.
+func TestToolsMainOfKindDescribesTheKindGiven(t *testing.T) {
+	if kind, ok := os.LookupEnv(toolsKindEnv); ok {
+		os.Args = []string{os.Args[0], "describe"}
+
+		if kind == "" {
+			hosttest.ToolsMain()
+		}
+
+		hosttest.ToolsMainOfKind(kind)
+	}
+
+	for given, want := range map[string]string{"": hosttest.ToolsKind, kindExtension: kindExtension} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestToolsMainOfKindDescribesTheKindGiven$") //nolint:gosec // the test binary itself
+
+		cmd.Env = append(os.Environ(), toolsKindEnv+"="+given)
+
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("the tools plugin's describe as %q: %v", given, err)
+		}
+
+		var d installed
+		if err := json.Unmarshal(out, &d); err != nil {
+			t.Fatalf("the tools plugin's describe as %q: %v: %s", given, err, out)
+		}
+
+		if d.Name != hosttest.ToolsName || d.Kind != want || len(d.MCP.Tools) != 2 || len(d.UI.Pages) > 0 {
+			t.Errorf("the tools plugin's main as %q describes %s of kind %s with %d tools and %d pages, want %s of kind %s with 2 and none",
+				given, d.Name, d.Kind, len(d.MCP.Tools), len(d.UI.Pages), hosttest.ToolsName, want)
+		}
+	}
 }
