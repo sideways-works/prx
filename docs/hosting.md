@@ -257,6 +257,39 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
   answer. A host MAY bound how many host calls one call makes.
 - `prx.Call.At` is the call's time, the same in every round.
 
+## Operations
+
+A plugin's tools are operations it adds to its host: describe lists them
+under `mcp.tools` (`prx.ToolInfo`, set with `plugin.Tool`), each with its
+name, what it does, the JSON Schemas of its input and output, the access
+it needs, the place it runs at (`repo`, `org` or `instance`), whether it
+writes, and examples.
+
+- A host MUST refuse, at install, a describe whose tools don't check
+  (`prx.CheckTools`): a name that isn't lower-case words joined by dots or
+  hyphens, two tools of one name, no description, no access, another
+  place, a schema that isn't an object.
+- A host offers each tool under the plugin's name, `<plugin>.<tool>`, in
+  its API and MAY offer it as a command and an MCP tool. It MUST resolve
+  the place from the caller's request and check the tool's access there,
+  as the caller, before the plugin runs, and MUST check the input against
+  the tool's input schema first, refusing what doesn't fit without a call.
+- The call is `operation` (`prx.CallOperation`), a `prx.OperationCall`:
+  the tool, the input, the place with what the host tells the plugin of
+  it (`props`, as a page's), the caller (`prx.Caller`, for words alone),
+  and for a writing tool the caller's idempotency key. A host MUST require
+  an idempotency key for a writing tool, and MUST NOT run it twice for one
+  key and one input. The plugin never sees a credential.
+- The answer is a `prx.OperationAnswer`: the output, host calls to make
+  first (rounds, as a handler's: the tool runs again with
+  `host_answers`), or an error with its code (`invalid`, `not_found`,
+  `conflict`, `failed`). A host MUST check the output against the tool's
+  output schema and answer a mismatch as `failed`, logged for an admin,
+  never as the tool's output. A tool that doesn't write MUST NOT write
+  through host calls.
+- A host records every call: the plugin, the tool, the place, the caller
+  and how it went.
+
 ## Writes and scopes
 
 - A render only reads. A host MUST refuse a host call that writes when it

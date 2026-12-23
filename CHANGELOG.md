@@ -3,6 +3,19 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## Unreleased
+
+### Operations: a plugin's tools
+
+- New: `prx.CallOperation`, the call that runs one of a plugin's tools,
+  with `prx.OperationCall` (tool, input, place, caller, idempotency key,
+  host answers) and `prx.OperationAnswer` (output, host calls, or an
+  `prx.OperationError` with its code).
+- New: describe's `mcp.tools` (`prx.MCP`, `prx.ToolInfo`, `prx.CheckTools`)
+  and `plugin.Tool`, which lists a tool and answers its calls.
+- Hosting: "Operations" says what a host checks before and after a tool
+  runs.
+
 ## v0.4.2
 
 ### A socket-first page renders again

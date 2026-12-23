@@ -45,6 +45,7 @@ type config struct {
 	elements  []prx.ElementInfo
 	mounts    []prx.MountInfo
 	calls     map[string]prx.CallHandler
+	tools     []tool
 }
 
 // Locales are the extension's words: en.json, de.json, fr.json and

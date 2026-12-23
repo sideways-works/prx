@@ -155,6 +155,14 @@ func (p *Plugin) Describe() ([]byte, error) {
 
 	d["ui"] = ui
 
+	if len(p.cfg.tools) > 0 {
+		if _, ok := d["mcp"]; ok {
+			return nil, fmt.Errorf("plugin: %w: describe's mcp.tools are set with plugin.Tool", prx.ErrTool)
+		}
+
+		d["mcp"] = prx.MCP{Tools: p.cfg.toolInfos()}
+	}
+
 	out, err := json.Marshal(d)
 	if err != nil {
 		return nil, fmt.Errorf("plugin: describe: %w", err)
