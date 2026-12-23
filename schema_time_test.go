@@ -71,6 +71,14 @@ func worstCases(t *testing.T) map[string][2]string {
 			`{"items":{"anyOf":[` + many(`{"type":"integer"}`, prx.MaxSchemaBytes-20) + `]}}`,
 			fill(strings.Repeat("7", 990) + "e400"),
 		},
+		"failing branches at a long key": {
+			`{"anyOf":[` + many(`{"additionalProperties":{"type":"string"}}`, prx.MaxSchemaBytes) + `]}`,
+			`{"` + strings.Repeat("k", prx.MaxOperationInput-8) + `":1}`,
+		},
+		"failing branches under deep long keys": {
+			`{"$defs":{"n":{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/$defs/n"},` + many(`{"type":"string"}`, prx.MaxSchemaBytes-120) + `]}}},"$ref":"#/$defs/n"}`,
+			strings.Repeat(`{"`+strings.Repeat("k", 12<<10)+`":`, 40) + `{}` + strings.Repeat("}", 40),
+		},
 		"a deep value": {`{"items":{"$ref":"#"}}`, strings.Repeat("[", 5000) + strings.Repeat("]", 5000)},
 	}
 }
@@ -109,7 +117,12 @@ func TestSchemaFitsInLittleTime(t *testing.T) {
 		runtime.GC()
 
 		start, wall := cpu(t), time.Now()
-		err = s.Fits(json.RawMessage(c[1]))
+
+		// the error written out, as a host logs it
+		if err = s.Fits(json.RawMessage(c[1])); err != nil {
+			_ = err.Error()
+		}
+
 		took := cpu(t) - start
 
 		t.Logf("%s: refused %v, %v of CPU, %v", name, err != nil, took, time.Since(wall))

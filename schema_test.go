@@ -236,3 +236,19 @@ func TestSchemaFitsLargeValues(t *testing.T) {
 		}
 	}
 }
+
+// An error names where the value doesn't fit, a long key by its start and
+// its length.
+func TestSchemaFitsNamesWhere(t *testing.T) {
+	s, err := prx.ParseSchema(json.RawMessage(`{"properties":{"a":{"items":{"additionalProperties":{"type":"string"}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	long := strings.Repeat("k", 100)
+
+	err = s.Fits(json.RawMessage(`{"a":[{"x":"y"},{"` + long + `":1}]}`))
+	if want := "at /a/1/" + strings.Repeat("k", 32) + "…(100 bytes): of another type than string"; !errors.Is(err, prx.ErrFit) || !strings.Contains(err.Error(), want) {
+		t.Errorf("%v, want %s", err, want)
+	}
+}

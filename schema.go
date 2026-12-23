@@ -722,6 +722,10 @@ func (pl place) path() *valuePath {
 
 func (pl place) String() string { return pl.path().String() }
 
+// maxToken bounds a token of a path as an error says it: a longer one is
+// cut, saying how long it is.
+const maxToken = 64
+
 func (p *valuePath) String() string {
 	if p == nil {
 		return "/"
@@ -730,9 +734,12 @@ func (p *valuePath) String() string {
 	var tokens []string
 
 	for q := p; q != nil; q = q.up {
-		if q.index > 0 {
+		switch {
+		case q.index > 0:
 			tokens = append(tokens, strconv.Itoa(q.index-1))
-		} else {
+		case len(q.token) > maxToken:
+			tokens = append(tokens, strings.ToValidUTF8(q.token[:maxToken/2], "")+"…("+strconv.Itoa(len(q.token))+" bytes)")
+		default:
 			tokens = append(tokens, q.token)
 		}
 	}
@@ -745,8 +752,33 @@ func (p *valuePath) String() string {
 	return out
 }
 
+// misfitError is a value that doesn't fit, where and why. It says so only
+// when asked: a branch of anyOf, oneOf or not that doesn't fit is
+// dropped unread, so the path and the words cost nothing then.
+type misfitError struct {
+	at   place
+	why  string
+	args []any
+}
+
+func (e *misfitError) Error() string {
+	return ErrFit.Error() + ": at " + e.at.String() + ": " + fmt.Sprintf(e.why, e.args...)
+}
+
+func (e *misfitError) Unwrap() error { return ErrFit }
+
+// ratWords and typeWords are a bound and a type list as an error says
+// them, written only then.
+type (
+	ratWords  struct{ r *big.Rat }
+	typeWords []string
+)
+
+func (w ratWords) String() string  { return w.r.RatString() }
+func (w typeWords) String() string { return strings.Join(w, " or ") }
+
 func misfit(at place, why string, args ...any) error {
-	return fmt.Errorf("%w: at %s: %s", ErrFit, at, fmt.Sprintf(why, args...))
+	return &misfitError{at: at, why: why, args: args}
 }
 
 // over says whether the check took too many steps.
@@ -814,7 +846,7 @@ func (f *fitter) fit(n *schemaNode, v any, at place, depth int) error {
 // fitKind checks type, enum and const.
 func (f *fitter) fitKind(n *schemaNode, v any, at place) error {
 	if len(n.types) > 0 && !slices.ContainsFunc(n.types, func(t string) bool { return f.isType(v, t) }) {
-		return misfit(at, "of another type than %s", strings.Join(n.types, " or "))
+		return misfit(at, "of another type than %s", typeWords(n.types))
 	}
 
 	if n.enum == nil && !n.hasConst {
@@ -963,15 +995,15 @@ func (f *fitter) fitNumber(n *schemaNode, num json.Number, at place) error {
 
 	switch {
 	case n.minimum != nil && r.Cmp(n.minimum) < 0:
-		return misfit(at, "below the minimum %s", n.minimum.RatString())
+		return misfit(at, "below the minimum %s", ratWords{n.minimum})
 	case n.maximum != nil && r.Cmp(n.maximum) > 0:
-		return misfit(at, "above the maximum %s", n.maximum.RatString())
+		return misfit(at, "above the maximum %s", ratWords{n.maximum})
 	case n.exclMin != nil && r.Cmp(n.exclMin) <= 0:
-		return misfit(at, "not above %s", n.exclMin.RatString())
+		return misfit(at, "not above %s", ratWords{n.exclMin})
 	case n.exclMax != nil && r.Cmp(n.exclMax) >= 0:
-		return misfit(at, "not below %s", n.exclMax.RatString())
+		return misfit(at, "not below %s", ratWords{n.exclMax})
 	case n.multipleOf != nil && !new(big.Rat).Quo(r, n.multipleOf).IsInt():
-		return misfit(at, "not a multiple of %s", n.multipleOf.RatString())
+		return misfit(at, "not a multiple of %s", ratWords{n.multipleOf})
 	}
 
 	return nil
@@ -990,15 +1022,15 @@ func (n *schemaNode) fitInt(v int64, at place) (bool, error) {
 
 	switch {
 	case n.minimum != nil && v < i(n.minimum):
-		return true, misfit(at, "below the minimum %s", n.minimum.RatString())
+		return true, misfit(at, "below the minimum %s", ratWords{n.minimum})
 	case n.maximum != nil && v > i(n.maximum):
-		return true, misfit(at, "above the maximum %s", n.maximum.RatString())
+		return true, misfit(at, "above the maximum %s", ratWords{n.maximum})
 	case n.exclMin != nil && v <= i(n.exclMin):
-		return true, misfit(at, "not above %s", n.exclMin.RatString())
+		return true, misfit(at, "not above %s", ratWords{n.exclMin})
 	case n.exclMax != nil && v >= i(n.exclMax):
-		return true, misfit(at, "not below %s", n.exclMax.RatString())
+		return true, misfit(at, "not below %s", ratWords{n.exclMax})
 	case n.multipleOf != nil && v%i(n.multipleOf) != 0:
-		return true, misfit(at, "not a multiple of %s", n.multipleOf.RatString())
+		return true, misfit(at, "not a multiple of %s", ratWords{n.multipleOf})
 	}
 
 	return true, nil
