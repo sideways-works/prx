@@ -3,7 +3,7 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
-## Unreleased
+## v0.5.0
 
 ### Operations: a plugin's tools
 
@@ -35,20 +35,27 @@ version line.
   form.
 - hosttest: the reference plugin has a reading and a writing tool
   (`hosttest.ReadTool`, `hosttest.WriteTool`), and `hosttest.Operations`
-  checks a host that offers them. A host that doesn't offer operations
-  installs the reference plugin as before.
+  (`Operate`, `Write`, `Writes`, `Calls`) checks a host that offers them,
+  a crash after a write and its retry under the same key included. A
+  host that doesn't offer operations installs the reference plugin as
+  before.
+- Values a schema checks, and schemas, that name one key twice in an
+  object are refused; a check's work is bounded.
 - `plugin.Handle` refuses the `operation` call, which belongs to
   `plugin.Tool`.
 
 ### Every round's host answers
 
-- Fix: a handler of rounds over the socket got only the last round's
-  host answers, so one that asked in two rounds lost the first round's.
-  Each round's request now carries the answers of every round so far, an
-  answer of the same call and id taking the place of the one before. A
-  handler that read `host_answers[0]` as its round's answer finds its
-  answers by id instead. A host that runs a call on the command line
-  sends every round's answers too.
+- Breaking: a handler of rounds (`plugin.Handle`: a route, a receive)
+  gets in each round's `host_answers` the answers of every round so far,
+  not the last round's alone: over the socket it got only the last
+  round's, so one that asked in two rounds lost the first round's. An
+  answer of the same call and id takes the place of the one before, and
+  the runtime names an ask without an id by what it asks, so an ask
+  repeated each round is kept once. A handler that read
+  `host_answers[0]` as its round's answer finds its answers by call and
+  id instead. A host that runs a call on the command line MUST send every
+  round's answers, and `hosttest.Rounds` checks it (`hosttest.CallRounds`).
 
 ## v0.4.2
 

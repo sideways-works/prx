@@ -253,8 +253,11 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
   The host answers them, and the handler runs again with
   `host_answers`: the answers of every round so far, each round's after
   the last's, so a handler that asks in two rounds keeps the first
-  round's answers. Over the socket the runtime keeps them; a host that
-  runs a call on the command line MUST send them all. A host MUST answer
+  round's answers. Over the socket the runtime keeps them, and names an
+  ask without an id by what it asks, so an ask repeated in a later round
+  is answered and kept once; a host that runs a call on the command line
+  MUST send them all, an answer of an ask's call and id taking the place
+  of the one before. A host MUST answer
   up to eight rounds of one call and fail the call after the eighth.
 - A host MUST make each distinct host call once per call it started (a
   `ui` call with all its asks and rounds) and answer its repeats from what
@@ -322,7 +325,17 @@ validators. `$schema`, where a schema has one, is
 `https://json-schema.org/draft/2020-12/schema`, at the root alone. A
 schema is at most `prx.MaxSchemaBytes` (64 KiB) and nests at most
 `prx.MaxSchemaDepth` (32) deep. `format` is an annotation and constrains
-nothing.
+nothing. A schema, an example, a call's input and its output that name
+one key twice in an object are refused, and so is invalid UTF-8:
+validators and decoders differ on which of two keys counts.
+
+prx's check is bounded: it counts the work it does (each schema applied,
+each property, name and item it looks at, each number it reads, each
+string it measures and value it compares, by their size) and refuses a
+value as not fitting once the work passes a bound, which a check of a
+schema of 64 KiB against a value of 1 MiB reaches in about 100 ms. A host
+that checks with its own validator MUST bound its work as well, at
+install (the examples) and for every call.
 
 A host MAY check values with its own validator of 2020-12 or with prx's
 (`prx.ToolSchemas.CheckInput`, `CheckOutput`). prx's compares numbers
@@ -409,23 +422,42 @@ A writing tool takes an idempotency key, the caller's. A host MUST:
   255 characters of visible ASCII (`prx.CheckIdempotencyKey`), as
   `invalid`;
 - hold each key for one caller, plugin, tool and place: the same key from
-  another caller, or for another tool or place, is another key;
+  another caller, or for another plugin, tool or place, is another key;
 - answer a key again with another input as `conflict`, without a call;
 - answer a key whose call finished with the answer it gave (the output,
   the tool's error, or `failed` for an output that failed its check),
   kept, without a call, for at least 24 hours after it finished. A call
   refused before the plugin ran holds no key;
 - answer a key whose call is still running as `conflict`, without a
-  call;
-- make each write host call of the call idempotent under the key: the
-  write carries a key of its own made of the call's key and the host
-  call's id, so a write asked again under the same key is made once.
+  call. The host holds a running key under a lease no longer than the
+  call's deadline, renewed while the call runs: a key whose host died
+  with its call running is free once the lease passed, and another node
+  takes it.
 
-A run that ends without an answer (its deadline, its process ending)
-leaves the key free: a retry with the same key runs the tool again, and
-the writes the first run made are not made again, since the tool asks
-them under the same ids. A tool gives each write host call an id of its
-own that a retry asks again (`plugin.ToolFunc`).
+Each write a writing tool's call makes is idempotent under the call's
+key. A host MUST:
+
+- keep a record of each write host call it made, under a key of its own
+  made of the call's key, held as the call's is (caller, plugin, tool,
+  place and key), and the host call's `id`, with the SHA-256 of the host
+  call as the plugin asked it;
+- answer a write asked again under that record's key with the same
+  digest from the record, without writing again;
+- refuse a write asked under that record's key with another digest, as
+  the host call's error `conflict`: one id names one write, in one round,
+  in one call or in a retry of it, so a call that asks one id for two
+  writes has the second refused;
+- make the write and its record commit together, in one transaction, or
+  make the write through a target that takes the record's key itself and
+  makes a write once per key, so no write is made without its record nor
+  a record kept for a write not made.
+
+A run that ends without an answer (its deadline, its process ending, a
+crash) leaves the key free: a retry with the same key runs the tool
+again, and the writes the first run made are answered from their records,
+not made again, since the tool asks them under the same ids and bodies.
+A tool gives each write host call an id of its own that a retry asks
+again (`plugin.ToolFunc`).
 
 ### Audit
 
@@ -1008,7 +1040,7 @@ A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
 (an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
-`Pins`, `Session`, `UIRequests`) is skipped, naming the MUST it covers
+`Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST it covers
 and the method; a host that conforms answers them all, `Operations`
 where it offers operations. The host approves the reference plugin's own
 code and grants it no trust; `Approvals` looks at the unapproved and the
@@ -1040,6 +1072,8 @@ review keep them:
 - of operations: the install checks of a plugin's tools (the kit installs
   one plugin), the unreviewed-change rules, the order of a call's checks
   beyond what refusing it before the plugin runs shows, how long a key is
-  kept, a key held while its call runs, a run that ends without an answer,
-  and what a call's audit record holds;
+  kept, a key held while its call runs and its lease, a write's record
+  refusing another body under its id, a write and its record committing
+  together, a validator's bound on its work, and what a call's audit
+  record holds;
 - what install and approval screens show.

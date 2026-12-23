@@ -177,7 +177,7 @@ The checks are:
   element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
   and the page goes on.
 
-Six checks need an optional part of the host, and are skipped, saying
+Seven checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
@@ -196,10 +196,16 @@ so, when the host doesn't answer it:
   form, is `invalid`; one key runs a writing tool once and answers again
   what it answered, another input under it is a `conflict`; and a reading
   tool's write, asked in a round after another, is refused, the tool
-  seeing both rounds' answers. The host names a write of the plugin's own
-  records (`Operations.Write`) and counts the writes it made;
+  seeing both rounds' answers; and a writing tool that crashes once its
+  write is answered runs again under its key, its write made once. The
+  host names a write of the plugin's own records (`Operations.Write`) and
+  counts the writes it made and the calls it started, so each refusal is
+  seen to come before any call;
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;
+- `hosttest.Rounds`: a plugin's own call (`hosttest.CallRounds`, run as
+  the host runs a route's or a receive's) that asks in two rounds gets
+  both rounds' answers in the last;
 - `hosttest.Session`, on a page: an event after the viewer signed out
   ends the page as `signed_out`;
 - `hosttest.Again`, on a page: a page asked to render again
