@@ -26,8 +26,13 @@ type Operations interface {
 	// the reference plugin's tools make it as their input asks
 	// ([ToolInput]).
 	Write(tb testing.TB) prx.HostCall
-	// Writes counts the writes the host made through Write so far.
+	// Writes counts the writes the host made through Write so far: a
+	// write it answered again under an idempotency key, without writing,
+	// counts once.
 	Writes(tb testing.TB) int
+	// Calls counts the operation calls the host started on the reference
+	// plugin so far, a call's rounds counting once.
+	Calls(tb testing.TB) int
 }
 
 // Operated is how the host answered a call of a tool: the tool's output,
@@ -54,6 +59,7 @@ func operations(h Host) func(*testing.T) {
 		t.Run("a writing tool needs an idempotency key", func(t *testing.T) { opsKey(ops)(t) })
 		t.Run("one key runs a writing tool once", func(t *testing.T) { opsOnce(ops)(t) })
 		t.Run("a reading tool's write is refused", func(t *testing.T) { opsReadOnly(ops)(t) })
+		t.Run("a call that ends after its write runs again under its key, writing once", func(t *testing.T) { opsCrash(ops)(t) })
 	}
 }
 
@@ -95,16 +101,31 @@ func outputOf(tb testing.TB, o Operated) ToolOutput {
 	return out
 }
 
-// refusedAs checks the host refused the call as code, and made no write.
-func refusedAs(tb testing.TB, ops Operations, what string, o Operated, code string, writes int) {
+// counts are a host's writes and calls at one moment.
+type counts struct{ writes, calls int }
+
+func counted(tb testing.TB, ops Operations) counts {
+	tb.Helper()
+
+	return counts{writes: ops.Writes(tb), calls: ops.Calls(tb)}
+}
+
+// refusedAs checks the host refused the call as code, without calling the
+// plugin and without a write.
+func refusedAs(tb testing.TB, ops Operations, what string, o Operated, code string, before counts) {
 	tb.Helper()
 
 	if o.Code != code || o.Output != nil {
 		tb.Errorf("%s: answered %q %s, want refused as %q", what, o.Code, o.Output, code)
 	}
 
-	if n := ops.Writes(tb); n != writes {
-		tb.Errorf("%s: the host made %d writes, want none", what, n-writes)
+	now := counted(tb, ops)
+	if now.calls != before.calls {
+		tb.Errorf("%s: the host called the plugin, want it refused without a call", what)
+	}
+
+	if now.writes != before.writes {
+		tb.Errorf("%s: the host made %d writes, want none", what, now.writes-before.writes)
 	}
 }
 
@@ -123,7 +144,7 @@ func opsAccess(ops Operations) func(testing.TB) {
 	return func(tb testing.TB) {
 		tb.Helper()
 
-		before := ops.Writes(tb)
+		before := counted(tb, ops)
 		o := ops.Operate(tb, WriteTool.Name, Reader, input(tb, ToolInput{Note: "n", Write: new(ops.Write(tb))}), key(tb))
 		refusedAs(tb, ops, "the writing tool for a reader without its access", o, prx.OperationForbidden, before)
 	}
@@ -138,7 +159,7 @@ func opsInput(ops Operations) func(testing.TB) {
 			tb.Fatal(err)
 		}
 
-		before := ops.Writes(tb)
+		before := counted(tb, ops)
 
 		for name, in := range map[string]string{
 			"a note that isn't a string": `{"note":5,"write":` + string(write) + `}`,
@@ -181,7 +202,7 @@ func opsKey(ops Operations) func(testing.TB) {
 		tb.Helper()
 
 		in := input(tb, ToolInput{Note: "n", Write: new(ops.Write(tb))})
-		before := ops.Writes(tb)
+		before := counted(tb, ops)
 
 		for name, k := range map[string]string{
 			"no key":               "",
@@ -245,6 +266,31 @@ func opsReadOnly(ops Operations) func(testing.TB) {
 
 		if n := ops.Writes(tb); n != before {
 			tb.Errorf("the reading tool made %d writes, want none", n-before)
+		}
+	}
+}
+
+func opsCrash(ops Operations) func(testing.TB) {
+	return func(tb testing.TB) {
+		tb.Helper()
+
+		in := input(tb, ToolInput{Note: "crash", Write: new(ops.Write(tb)), CrashAfterWrite: true})
+		k := key(tb)
+		before := counted(tb, ops)
+
+		for i := range 2 {
+			if o := ops.Operate(tb, WriteTool.Name, Writer, in, k); o.Code != prx.OperationFailed || o.Output != nil {
+				tb.Errorf("run %d of a tool that crashes after its write: answered %q %s, want %q", i+1, o.Code, o.Output, prx.OperationFailed)
+			}
+		}
+
+		now := counted(tb, ops)
+		if now.calls != before.calls+2 {
+			tb.Errorf("the key of a call that ended without an answer: %d calls under it, want 2, the key free again", now.calls-before.calls)
+		}
+
+		if now.writes != before.writes+1 {
+			tb.Errorf("the same write under one key, asked by two runs: %d writes, want 1", now.writes-before.writes)
 		}
 	}
 }

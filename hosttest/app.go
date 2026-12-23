@@ -174,6 +174,7 @@ func Options() []plugin.Option {
 		),
 		plugin.Tool(ReadTool, readRecord),
 		plugin.Tool(WriteTool, writeRecord),
+		plugin.Handle(CallRounds, roundsCall),
 	}
 }
 

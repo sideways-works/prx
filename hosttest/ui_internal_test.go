@@ -2,6 +2,7 @@ package hosttest
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -18,13 +19,24 @@ type recorder struct {
 
 	mu     sync.Mutex
 	failed bool
+	// said are the failures' words
+	said []string
 }
 
-func (r *recorder) Helper()                  {}
-func (r *recorder) Errorf(string, ...any)    { r.fail() }
-func (r *recorder) Fatalf(string, ...any)    { r.fail(); runtime.Goexit() }
-func (r *recorder) Fatal(...any)             { r.fail(); runtime.Goexit() }
-func (r *recorder) fail()                    { r.mu.Lock(); r.failed = true; r.mu.Unlock() }
+func (r *recorder) Helper()                           {}
+func (r *recorder) Errorf(format string, args ...any) { r.fail(fmt.Sprintf(format, args...)) }
+func (r *recorder) Fatalf(format string, args ...any) {
+	r.fail(fmt.Sprintf(format, args...))
+	runtime.Goexit()
+}
+func (r *recorder) Fatal(args ...any) { r.fail(fmt.Sprint(args...)); runtime.Goexit() }
+
+func (r *recorder) fail(said string) {
+	r.mu.Lock()
+	r.failed, r.said = true, append(r.said, said)
+	r.mu.Unlock()
+}
+
 func (r *recorder) Context() context.Context { return context.Background() }
 
 // fails says whether check fails.

@@ -2,6 +2,8 @@ package hosttest
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -12,21 +14,31 @@ import (
 	"github.com/sideways-works/prx/plugin"
 )
 
-// opsHost offers the reference plugin's tools as hosting says, in the
-// test's own process, but for the one check lax names, which it skips.
+// opsHost offers the reference plugin's tools, and runs its own calls, as
+// hosting says, in the test's own process and on the plugin's command
+// line, but for the one check lax names, which it skips.
 type opsHost struct {
 	Host
 
 	lax    string
 	mcp    *prx.MCP
 	writes int
+	calls  int
 	kept   map[string]keptCall
+	made   map[string]madeWrite
 }
 
 // keptCall is a writing tool's call the host keeps by its key.
 type keptCall struct {
 	input  string
 	answer Operated
+}
+
+// madeWrite is a write the host made under a call's key: the digest of
+// the host call, and the host's answer.
+type madeWrite struct {
+	digest string
+	answer prx.HostAnswer
 }
 
 var opsGrants = map[Viewer][]string{Reader: {Read}, Writer: {Read, Write}} //nolint:gochecknoglobals // a table to read
@@ -36,6 +48,8 @@ var opsWrite = prx.HostCall{Call: "records.put", Key: "note", Body: json.RawMess
 func (h *opsHost) Write(testing.TB) prx.HostCall { return opsWrite }
 
 func (h *opsHost) Writes(testing.TB) int { return h.writes }
+
+func (h *opsHost) Calls(testing.TB) int { return h.calls }
 
 // install reads the plugin's describe as a host does at install, and
 // refuses an mcp that doesn't check.
@@ -98,7 +112,7 @@ func (h *opsHost) Operate(tb testing.TB, tool string, as Viewer, input json.RawM
 		return Operated{Code: code}
 	}
 
-	scope := strings.Join([]string{string(as), tool, prx.PlaceInstance, key}, "\x00")
+	scope := strings.Join([]string{string(as), Name, tool, prx.PlaceInstance, key}, "\x00")
 	if k, ok := h.kept[scope]; ok && info.Writes && h.lax != "once" {
 		if k.input != string(input) {
 			return Operated{Code: prx.OperationConflict}
@@ -107,9 +121,9 @@ func (h *opsHost) Operate(tb testing.TB, tool string, as Viewer, input json.RawM
 		return k.answer
 	}
 
-	got := h.run(tb, info, schemas, as, input, key)
+	got, answered := h.run(tb, info, schemas, as, input, key, scope)
 
-	if info.Writes {
+	if info.Writes && (answered || h.lax == "keepkey") {
 		if h.kept == nil {
 			h.kept = map[string]keptCall{}
 		}
@@ -137,14 +151,12 @@ func (h *opsHost) refuses(info prx.ToolInfo, schemas prx.ToolSchemas, as Viewer,
 
 // run makes the call on the plugin's command line, as a host that runs
 // each round as a program does, every round with the answers of the
-// rounds before but where lax is "rounds".
-func (h *opsHost) run(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSchemas, as Viewer, input json.RawMessage, key string) Operated {
+// rounds before but where lax is "rounds". It says whether the plugin
+// answered at all: a call that crashed holds no key.
+func (h *opsHost) run(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSchemas, as Viewer, input json.RawMessage, key, scope string) (Operated, bool) {
 	tb.Helper()
 
-	p, err := plugin.New(App, Options()...)
-	if err != nil {
-		tb.Fatal(err)
-	}
+	h.calls++
 
 	place := prx.PlaceInstance
 	if h.lax == "place" {
@@ -157,36 +169,47 @@ func (h *opsHost) run(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSchemas,
 	}
 
 	for range 8 {
-		a, ok := operateOnce(tb, p, call)
+		var a prx.OperationAnswer
 
-		switch {
-		case !ok:
-			return Operated{Code: prx.OperationFailed}
-		case len(a.Host) > 0:
-			if h.lax == "rounds" {
-				call.HostAnswers = nil
+		raw, ok := runOnce(tb, prx.CallOperation, call)
+		if ok && json.Unmarshal(raw, &a) == nil && a.Check() == nil {
+			switch {
+			case len(a.Host) > 0:
+				call.HostAnswers = h.answers(call.HostAnswers, a.Host, func(c prx.HostCall) prx.HostAnswer { return h.answer(info, as, scope, c) })
+
+				continue
+			case a.Error != nil:
+				return Operated{Code: prx.OperationCodeOf(a.Error.Code)}, true
+			case h.lax != "output" && schemas.CheckOutput(a.Output) != nil:
+				return Operated{Code: prx.OperationFailed}, true
 			}
 
-			for _, c := range a.Host {
-				call.HostAnswers = append(call.HostAnswers, h.answer(info, as, c))
-			}
-
-			continue
-		case a.Error != nil:
-			return Operated{Code: prx.OperationCodeOf(a.Error.Code)}
-		case h.lax != "output" && schemas.CheckOutput(a.Output) != nil:
-			return Operated{Code: prx.OperationFailed}
+			return Operated{Output: a.Output}, true
 		}
 
-		return Operated{Output: a.Output}
+		return Operated{Code: prx.OperationFailed}, ok
 	}
 
-	return Operated{Code: prx.OperationFailed}
+	return Operated{Code: prx.OperationFailed}, true
 }
 
-// operateOnce runs one round of the call, and says whether its answer
-// keeps the contract.
-func operateOnce(tb testing.TB, p *plugin.Plugin, call prx.OperationCall) (prx.OperationAnswer, bool) {
+// answers are the answers of the rounds so far with those of asks:
+// every round's, but where lax is "rounds", the last alone.
+func (h *opsHost) answers(kept []prx.HostAnswer, asks []prx.HostCall, answer func(prx.HostCall) prx.HostAnswer) []prx.HostAnswer {
+	if h.lax == "rounds" {
+		kept = nil
+	}
+
+	for _, c := range asks {
+		kept = append(kept, answer(c))
+	}
+
+	return kept
+}
+
+// runOnce runs one round of a call on the plugin's command line, and says
+// whether the plugin answered: a crash is no answer.
+func runOnce(tb testing.TB, name string, call any) (out []byte, ok bool) {
 	tb.Helper()
 
 	in, err := json.Marshal(call)
@@ -194,64 +217,162 @@ func operateOnce(tb testing.TB, p *plugin.Plugin, call prx.OperationCall) (prx.O
 		tb.Fatal(err)
 	}
 
-	var out bytes.Buffer
-	if p.Main([]string{prx.CallOperation}, bytes.NewReader(in), &out) != 0 {
-		return prx.OperationAnswer{}, false
+	p, err := plugin.New(App, Options()...)
+	if err != nil {
+		tb.Fatal(err)
 	}
 
-	var a prx.OperationAnswer
-	if err := json.Unmarshal(out.Bytes(), &a); err != nil {
-		return prx.OperationAnswer{}, false
+	defer func() {
+		if r := recover(); r != nil {
+			out, ok = nil, false
+		}
+	}()
+
+	var buf bytes.Buffer
+	if p.Main([]string{name}, bytes.NewReader(in), &buf) != 0 {
+		return nil, false
 	}
 
-	return a, a.Check() == nil
+	return buf.Bytes(), true
 }
 
 // answer is the host's answer to a tool's host call, made as the caller:
-// the write for a writing tool alone.
-func (h *opsHost) answer(info prx.ToolInfo, as Viewer, c prx.HostCall) prx.HostAnswer {
+// the write for a writing tool alone, made once for the call's key and
+// the host call's id, the same write asked again answered as it was, and
+// another under the same id refused.
+func (h *opsHost) answer(info prx.ToolInfo, as Viewer, scope string, c prx.HostCall) prx.HostAnswer {
 	a := prx.HostAnswer{Call: c.Call, ID: c.ID}
 
 	switch {
 	case c.Call == prx.HostRequire:
 		a.Answer = json.RawMessage(strconv.FormatBool(slices.Contains(opsGrants[as], c.Key)))
+
+		return a
 	case c.Call != opsWrite.Call:
 		a.Error = "no such call"
+
+		return a
 	case !info.Writes && h.lax != "readonly":
 		a.Error = "the tool doesn't write"
-	default:
-		h.writes++
-		a.Answer = json.RawMessage(`true`)
+
+		return a
 	}
+
+	raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings and JSON
+	sum := sha256.Sum256(raw)
+	digest, wk := hex.EncodeToString(sum[:]), scope+"\x00"+c.ID
+
+	if m, ok := h.made[wk]; ok && h.lax != "writekey" {
+		if m.digest != digest {
+			a.Error = prx.OperationConflict
+		} else {
+			a = m.answer
+		}
+
+		return a
+	}
+
+	h.writes++
+	a.Answer = json.RawMessage(`true`)
+
+	if h.made == nil {
+		h.made = map[string]madeWrite{}
+	}
+
+	h.made[wk] = madeWrite{digest: digest, answer: a}
 
 	return a
 }
 
-// A host that offers tools as hosting says passes the checks.
-func TestTheOperationsChecksPassAConformingHost(t *testing.T) {
-	operations(&opsHost{})(t)
+// Handled runs CallRounds on the plugin's command line, its rounds as
+// run's.
+func (h *opsHost) Handled(tb testing.TB, as Viewer, in json.RawMessage) (json.RawMessage, bool) {
+	tb.Helper()
+
+	req := map[string]any{"request": in}
+
+	var answers []prx.HostAnswer
+
+	for range 8 {
+		if answers != nil {
+			req["host_answers"] = answers
+		}
+
+		raw, ok := runOnce(tb, CallRounds, req)
+		if !ok {
+			return nil, false
+		}
+
+		var asks struct {
+			Host []prx.HostCall `json:"host"`
+		}
+
+		if err := json.Unmarshal(raw, &asks); err != nil || len(asks.Host) == 0 {
+			return raw, err == nil
+		}
+
+		answers = h.answers(answers, asks.Host, func(c prx.HostCall) prx.HostAnswer {
+			return h.answer(prx.ToolInfo{}, as, "", c)
+		})
+	}
+
+	return nil, false
 }
 
-// A host that skips one of its checks of a tool's call fails the kit.
+// A host that offers tools, and runs a plugin's own calls, as hosting
+// says passes the checks.
+func TestTheOperationsChecksPassAConformingHost(t *testing.T) {
+	operations(&opsHost{})(t)
+	rounds(&opsHost{})(t)
+}
+
+// failure is a check's failures, by their words.
+func failure(check func(testing.TB)) (bool, string) {
+	r := &recorder{}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		check(r)
+	}()
+
+	<-done
+
+	return r.failed, strings.Join(r.said, "\n")
+}
+
+// A host that skips one of its checks of a tool's call fails the kit, and
+// one that refuses a call only once the plugin ran fails it for the call.
 func TestTheOperationsChecksFailALaxHost(t *testing.T) {
-	for lax, check := range map[string]func(Operations) func(testing.TB){
-		"place":    opsRun,
-		"access":   opsAccess,
-		"input":    opsInput,
-		"output":   opsOutput,
-		"notfound": opsNotFound,
-		"key":      opsKey,
-		"once":     opsOnce,
-		"readonly": opsReadOnly,
-		"rounds":   opsReadOnly,
+	for lax, c := range map[string]struct {
+		check func(Operations) func(testing.TB)
+		says  string
+	}{
+		"place":    {check: opsRun},
+		"access":   {check: opsAccess, says: "without a call"},
+		"input":    {check: opsInput, says: "without a call"},
+		"key":      {check: opsKey, says: "without a call"},
+		"output":   {check: opsOutput},
+		"notfound": {check: opsNotFound},
+		"once":     {check: opsOnce},
+		"readonly": {check: opsReadOnly},
+		"rounds":   {check: opsReadOnly},
+		"writekey": {check: opsCrash, says: "want 1"},
+		"keepkey":  {check: opsCrash, says: "the key free again"},
 	} {
-		if !fails(check(&opsHost{lax: lax})) {
-			t.Errorf("the kit passes a host that skips the %s check", lax)
+		failed, said := failure(c.check(&opsHost{lax: lax}))
+		if !failed || !strings.Contains(said, c.says) {
+			t.Errorf("the kit passes a host that skips the %s check, or fails it for another reason: %s", lax, said)
 		}
 
-		if fails(check(&opsHost{})) {
-			t.Errorf("the %s check fails a host that conforms", lax)
+		if failed, said := failure(c.check(&opsHost{})); failed {
+			t.Errorf("the %s check fails a host that conforms: %s", lax, said)
 		}
+	}
+
+	if !fails(rounds(&opsHost{lax: "rounds"})) {
+		t.Error("the kit passes a host that gives a plugin's own call the last round's answers alone")
 	}
 }
 

@@ -35,7 +35,9 @@ type kitHost struct {
 	// writes counts the writes the plugin's tools made, and kept are the
 	// writing tools' answers by their keys
 	writes int
+	calls  int
 	kept   map[string]keptCall
+	made   map[string]madeWrite
 }
 
 type kitPage struct {
