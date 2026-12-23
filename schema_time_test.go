@@ -88,9 +88,15 @@ func cpu(t *testing.T) time.Duration {
 }
 
 // However a schema and a value are made, within their bounds, checking
-// one against the other takes little time: about 100 ms of CPU at most.
+// one against the other takes little time: well under a second of CPU,
+// the bound kept loose for a machine shared with other work.
 func TestSchemaFitsInLittleTime(t *testing.T) {
-	for name, c := range worstCases(t) {
+	cases := worstCases(t)
+	for name, c := range largeValues() {
+		cases["fitting: "+name] = c
+	}
+
+	for name, c := range cases {
 		if len(c[0]) > prx.MaxSchemaBytes || len(c[1]) > prx.MaxOperationInput {
 			t.Fatalf("%s: a schema of %d bytes, a value of %d", name, len(c[0]), len(c[1]))
 		}

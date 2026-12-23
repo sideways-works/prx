@@ -3,6 +3,8 @@ package prx_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -158,6 +160,10 @@ func TestSchemaFitsWithinBounds(t *testing.T) {
 		t.Errorf("a number of too many digits: %v", err)
 	}
 
+	if err := loop.Fits(json.RawMessage("\"\xff\"")); !errors.Is(err, prx.ErrFit) {
+		t.Errorf("invalid UTF-8: %v", err)
+	}
+
 	for _, dup := range []string{`{"a":1,"a":2}`, `{"a":1,"\u0061":2}`, `[{"b":{"c":1,"c":1}}]`} {
 		if err := loop.Fits(json.RawMessage(dup)); !errors.Is(err, prx.ErrFit) || !strings.Contains(err.Error(), "duplicate") {
 			t.Errorf("a value that names a key twice, %s: %v", dup, err)
@@ -166,5 +172,67 @@ func TestSchemaFitsWithinBounds(t *testing.T) {
 
 	if err := loop.Fits(json.RawMessage(`{`)); !errors.Is(err, prx.ErrFit) {
 		t.Errorf("not JSON: %v", err)
+	}
+}
+
+// largeValues are schemas applied once to each part of values of nearly
+// MaxOperationInput, which fit.
+func largeValues() map[string][2]string {
+	list := func(item string) string {
+		n := (prx.MaxOperationInput - 20) / (len(item) + 1)
+
+		return "[" + strings.Repeat(item+",", n-1) + item + "]"
+	}
+
+	var wide strings.Builder
+
+	wide.WriteString("{")
+
+	for i := 0; wide.Len() < prx.MaxOperationInput-32; i++ {
+		if i > 0 {
+			wide.WriteString(",")
+		}
+
+		fmt.Fprintf(&wide, `"k%d":%d`, i, i)
+	}
+
+	wide.WriteString("}")
+
+	distinct := make([]string, 0, 130_000)
+	for i := range 130_000 {
+		distinct = append(distinct, strconv.Itoa(100_000+i))
+	}
+
+	return map[string][2]string{
+		"integers in an object": {`{"type":"object","properties":{"xs":{"type":"array","items":{"type":"integer"}}}}`, `{"xs":` + list(`1`) + `}`},
+		"numbers":               {`{"type":"array","items":{"type":"number"}}`, list(`1.5`)},
+		"integers from 0":       {`{"type":"array","items":{"type":"integer","minimum":0}}`, list(`1`)},
+		"a wide object":         {`{"type":"object","additionalProperties":{"type":"integer"}}`, wide.String()},
+		"records": {
+			`{"type":"array","items":{"type":"object","properties":{"a":{"type":"string","maxLength":10},"b":{"type":"integer"}},"required":["a","b"],"additionalProperties":false}}`,
+			list(`{"a":"x","b":1}`),
+		},
+		"short strings":     {`{"type":"array","items":{"type":"string","maxLength":100}}`, list(`"some words"`)},
+		"distinct integers": {`{"type":"array","uniqueItems":true,"items":{"type":"integer"}}`, "[" + strings.Join(distinct, ",") + "]"},
+		"a long string":     {`{"type":"string","maxLength":2000000}`, `"` + strings.Repeat("x", prx.MaxOperationInput-2) + `"`},
+	}
+}
+
+// A value of nearly MaxOperationInput that a few schemas apply to once
+// each fits: the bound on a check's work refuses no such value.
+func TestSchemaFitsLargeValues(t *testing.T) {
+	for name, c := range largeValues() {
+		if len(c[1]) > prx.MaxOperationInput {
+			t.Fatalf("%s: %d bytes", name, len(c[1]))
+		}
+
+		s, err := prx.ParseSchema(json.RawMessage(c[0]))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if err := s.Fits(json.RawMessage(c[1])); err != nil {
+			t.Errorf("%s, %d bytes: %v", name, len(c[1]), err)
+		}
 	}
 }

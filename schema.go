@@ -160,9 +160,9 @@ func (s *Schema) Fits(value json.RawMessage) error {
 		return fmt.Errorf("%w: %w", ErrFit, err)
 	}
 
-	var f fitter
+	f := fitter{budget: max(maxFitSteps, stepsPerByte*len(value))}
 
-	err = f.fit(s.root, v, nil, 0)
+	err = f.fit(s.root, v, place{root: true}, 0)
 	if f.over() {
 		// work refused deep in a check, as an integer's type, never
 		// reads as a value that doesn't fit where that would let it pass
@@ -663,22 +663,27 @@ func count(n *schemaNode, k string, v any, at string) error {
 
 // The bounds on checking one value: how deep the schemas nest, $refs
 // included, and how much work it takes in all, counted in steps: one for
-// each schema applied and each property, required name and item it looks
-// at, a few for each number it reads and one for each of its digits, one
-// for each 4 bytes of a value it compares and each 16 of a string it
-// measures. A
-// value past either doesn't fit, whatever a combination of schemas around
-// it says.
+// each schema applied and each property and required name it looks at,
+// one for a short number it reads and one for each digit of a long one
+// and of its exponent, one for each 4 bytes of a value it compares and
+// each 16 of a string it measures. A check may take maxFitSteps, or
+// stepsPerByte for each byte of the value where that is more, so a few
+// schemas applied once to each part of any value within
+// [MaxOperationInput] fit. A value past either bound doesn't fit,
+// whatever a combination of schemas around it says.
 const (
-	maxFitDepth = 128
-	maxFitSteps = 1 << 20
+	maxFitDepth  = 128
+	maxFitSteps  = 1 << 20
+	stepsPerByte = 2
 )
 
 var errCostly = errors.New("checking it against its schema costs too much")
 
-// fitter checks one value against a schema: the steps it took, and the
-// values it wrote out to compare, by the map's or the list's identity.
+// fitter checks one value against a schema: the steps it may take and
+// took, and the values it wrote out to compare, by the map's or the
+// list's identity.
 type fitter struct {
+	budget int
 	steps  int
 	canons map[canonKey]string
 }
@@ -693,9 +698,29 @@ type canonKey struct {
 type valuePath struct {
 	up    *valuePath
 	token string
+	// index is an item's, from 1, when token is empty
+	index int
 }
 
-func (p *valuePath) at(token string) *valuePath { return &valuePath{up: p, token: token} }
+// place is where a check is as a value: the path of its parent and its
+// own token or index, made into a valuePath only when a check goes a
+// level down, once for all of a list's items or an object's properties.
+type place struct {
+	root  bool
+	up    *valuePath
+	token string
+	index int
+}
+
+func (pl place) path() *valuePath {
+	if pl.root {
+		return nil
+	}
+
+	return &valuePath{up: pl.up, token: pl.token, index: pl.index}
+}
+
+func (pl place) String() string { return pl.path().String() }
 
 func (p *valuePath) String() string {
 	if p == nil {
@@ -703,8 +728,13 @@ func (p *valuePath) String() string {
 	}
 
 	var tokens []string
+
 	for q := p; q != nil; q = q.up {
-		tokens = append(tokens, q.token)
+		if q.index > 0 {
+			tokens = append(tokens, strconv.Itoa(q.index-1))
+		} else {
+			tokens = append(tokens, q.token)
+		}
 	}
 
 	out := ""
@@ -715,28 +745,28 @@ func (p *valuePath) String() string {
 	return out
 }
 
-func misfit(at *valuePath, why string, args ...any) error {
+func misfit(at place, why string, args ...any) error {
 	return fmt.Errorf("%w: at %s: %s", ErrFit, at, fmt.Sprintf(why, args...))
 }
 
 // over says whether the check took too many steps.
-func (f *fitter) over() bool { return f.steps > maxFitSteps }
+func (f *fitter) over() bool { return f.steps > f.budget }
 
 // charge counts n steps of work, and refuses once the check took too many.
 func (f *fitter) charge(n int) error {
 	f.steps += n
-	if f.steps > maxFitSteps {
+	if f.steps > f.budget {
 		return fmt.Errorf("%w: %w", ErrFit, errCostly)
 	}
 
 	return nil
 }
 
-func (f *fitter) fit(n *schemaNode, v any, at *valuePath, depth int) error {
+func (f *fitter) fit(n *schemaNode, v any, at place, depth int) error {
 	if depth > maxFitDepth {
 		// as costly as a check gets, so no combination reads it as a
 		// branch that doesn't fit
-		f.steps = maxFitSteps + 1
+		f.steps = f.budget + 1
 	}
 
 	if err := f.charge(1); err != nil {
@@ -782,7 +812,7 @@ func (f *fitter) fit(n *schemaNode, v any, at *valuePath, depth int) error {
 }
 
 // fitKind checks type, enum and const.
-func (f *fitter) fitKind(n *schemaNode, v any, at *valuePath) error {
+func (f *fitter) fitKind(n *schemaNode, v any, at place) error {
 	if len(n.types) > 0 && !slices.ContainsFunc(n.types, func(t string) bool { return f.isType(v, t) }) {
 		return misfit(at, "of another type than %s", strings.Join(n.types, " or "))
 	}
@@ -818,7 +848,7 @@ func (f *fitter) canon(v any) (string, error) {
 		key = canonKey{p: uintptr(rv.UnsafePointer()), n: rv.Len()}
 
 		if c, ok := f.canons[key]; ok {
-			return c, nil
+			return c, f.charge(1)
 		}
 	}
 
@@ -855,18 +885,47 @@ func (f *fitter) isType(v any, t string) bool {
 			return true
 		}
 
+		if t != "integer" {
+			return false
+		}
+
+		if plainInteger(v) {
+			return true
+		}
+
 		r, err := f.number(v)
 
-		return t == "integer" && err == nil && r.IsInt()
+		return err == nil && r.IsInt()
 	}
 
 	return false
 }
 
-// number is a number's exact value, charged by how long it is written and
-// how large its exponent is.
+// plainInteger says whether a number is written as an integer of at most
+// 18 digits, which is an integer without reading it exactly.
+func plainInteger(num json.Number) bool {
+	s := strings.TrimPrefix(string(num), "-")
+	if s == "" || len(s) > 18 {
+		return false
+	}
+
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// number is a number's exact value, charged one step when it is short,
+// and by how long it is written and how large its exponent is when not.
 func (f *fitter) number(num json.Number) (*big.Rat, error) {
-	cost := 3 + len(num)
+	cost := 1
+	if len(num) > 18 {
+		cost = len(num)
+	}
+
 	if i := strings.IndexAny(string(num), "eE"); i >= 0 {
 		if exp, err := strconv.Atoi(strings.TrimPrefix(string(num[i+1:]), "+")); err == nil {
 			cost += min(max(exp, -exp), maxExponent)
@@ -880,9 +939,17 @@ func (f *fitter) number(num json.Number) (*big.Rat, error) {
 	return ratOf(num)
 }
 
-func (f *fitter) fitNumber(n *schemaNode, num json.Number, at *valuePath) error {
+func (f *fitter) fitNumber(n *schemaNode, num json.Number, at place) error {
 	if n.minimum == nil && n.maximum == nil && n.exclMin == nil && n.exclMax == nil && n.multipleOf == nil {
 		return nil
+	}
+
+	if plainInteger(num) {
+		if v, err := strconv.ParseInt(string(num), 10, 64); err == nil {
+			if done, err := n.fitInt(v, at); done {
+				return err
+			}
+		}
 	}
 
 	r, err := f.number(num)
@@ -910,7 +977,34 @@ func (f *fitter) fitNumber(n *schemaNode, num json.Number, at *valuePath) error 
 	return nil
 }
 
-func (f *fitter) fitString(n *schemaNode, s string, at *valuePath) error {
+// fitInt checks an integer against bounds that are integers too, without
+// reading either exactly; it says whether it could.
+func (n *schemaNode) fitInt(v int64, at place) (bool, error) {
+	for _, b := range [...]*big.Rat{n.minimum, n.maximum, n.exclMin, n.exclMax, n.multipleOf} {
+		if b != nil && (!b.IsInt() || !b.Num().IsInt64()) {
+			return false, nil
+		}
+	}
+
+	i := func(b *big.Rat) int64 { return b.Num().Int64() }
+
+	switch {
+	case n.minimum != nil && v < i(n.minimum):
+		return true, misfit(at, "below the minimum %s", n.minimum.RatString())
+	case n.maximum != nil && v > i(n.maximum):
+		return true, misfit(at, "above the maximum %s", n.maximum.RatString())
+	case n.exclMin != nil && v <= i(n.exclMin):
+		return true, misfit(at, "not above %s", n.exclMin.RatString())
+	case n.exclMax != nil && v >= i(n.exclMax):
+		return true, misfit(at, "not below %s", n.exclMax.RatString())
+	case n.multipleOf != nil && v%i(n.multipleOf) != 0:
+		return true, misfit(at, "not a multiple of %s", n.multipleOf.RatString())
+	}
+
+	return true, nil
+}
+
+func (f *fitter) fitString(n *schemaNode, s string, at place) error {
 	if n.minLength < 0 && n.maxLength < 0 {
 		return nil
 	}
@@ -931,37 +1025,40 @@ func (f *fitter) fitString(n *schemaNode, s string, at *valuePath) error {
 	return nil
 }
 
-func (f *fitter) fitArray(n *schemaNode, vs []any, at *valuePath, depth int) error {
+func (f *fitter) fitArray(n *schemaNode, vs []any, at place, depth int) error {
 	switch {
 	case n.minItems >= 0 && len(vs) < n.minItems:
 		return misfit(at, "fewer than %d items", n.minItems)
 	case n.maxItems >= 0 && len(vs) > n.maxItems:
 		return misfit(at, "more than %d items", n.maxItems)
-	case n.items == nil && n.prefix == nil && !n.unique:
-		return nil
 	}
 
-	if err := f.charge(len(vs)); err != nil {
-		return err
+	// each item a schema applies to is charged as it is applied, and a
+	// list without one isn't gone through
+	parent := at.path()
+
+	upTo := len(vs)
+	if n.items == nil {
+		upTo = min(upTo, len(n.prefix))
 	}
 
-	for i, e := range vs {
+	for i, e := range vs[:upTo] {
 		sub := n.items
 		if i < len(n.prefix) {
 			sub = n.prefix[i]
 		}
 
-		if sub == nil {
-			continue
-		}
-
-		if err := f.fit(sub, e, at.at(strconv.Itoa(i)), depth+1); err != nil {
+		if err := f.fit(sub, e, place{up: parent, index: i + 1}, depth+1); err != nil {
 			return err
 		}
 	}
 
 	if !n.unique {
 		return nil
+	}
+
+	if err := f.charge(len(vs)); err != nil {
+		return err
 	}
 
 	seen := make(map[string]bool, len(vs))
@@ -973,7 +1070,7 @@ func (f *fitter) fitArray(n *schemaNode, vs []any, at *valuePath, depth int) err
 		}
 
 		if seen[c] {
-			return misfit(at.at(strconv.Itoa(i)), "an item twice, where uniqueItems holds")
+			return misfit(place{up: at.path(), index: i + 1}, "an item twice, where uniqueItems holds")
 		}
 
 		seen[c] = true
@@ -982,7 +1079,7 @@ func (f *fitter) fitArray(n *schemaNode, vs []any, at *valuePath, depth int) err
 	return nil
 }
 
-func (f *fitter) fitObject(n *schemaNode, obj map[string]any, at *valuePath, depth int) error {
+func (f *fitter) fitObject(n *schemaNode, obj map[string]any, at place, depth int) error {
 	switch {
 	case n.minProps >= 0 && len(obj) < n.minProps:
 		return misfit(at, "fewer than %d properties", n.minProps)
@@ -1008,6 +1105,8 @@ func (f *fitter) fitObject(n *schemaNode, obj map[string]any, at *valuePath, dep
 		return err
 	}
 
+	parent := at.path()
+
 	// map order: a value that doesn't fit at two places is refused for
 	// either
 	for k, v := range obj {
@@ -1020,7 +1119,7 @@ func (f *fitter) fitObject(n *schemaNode, obj map[string]any, at *valuePath, dep
 			continue
 		}
 
-		if err := f.fit(sub, v, at.at(k), depth+1); err != nil {
+		if err := f.fit(sub, v, place{up: parent, token: k}, depth+1); err != nil {
 			return err
 		}
 	}
@@ -1031,7 +1130,7 @@ func (f *fitter) fitObject(n *schemaNode, obj map[string]any, at *valuePath, dep
 // fitCombined checks allOf, anyOf, oneOf and not. A check that cost too
 // much ends the whole check, so it never reads as a branch that doesn't
 // fit.
-func (f *fitter) fitCombined(n *schemaNode, v any, at *valuePath, depth int) error {
+func (f *fitter) fitCombined(n *schemaNode, v any, at place, depth int) error {
 	for _, sub := range n.allOf {
 		if err := f.fit(sub, v, at, depth+1); err != nil {
 			return err
@@ -1075,7 +1174,7 @@ func (f *fitter) fitCombined(n *schemaNode, v any, at *valuePath, depth int) err
 }
 
 // fitting counts the schemas of subs that v fits.
-func (f *fitter) fitting(subs []*schemaNode, v any, at *valuePath, depth int) (int, error) {
+func (f *fitter) fitting(subs []*schemaNode, v any, at place, depth int) (int, error) {
 	fits := 0
 
 	for _, sub := range subs {
