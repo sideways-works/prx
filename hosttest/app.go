@@ -172,11 +172,13 @@ func Options() []plugin.Option {
 			prx.DefineElement(ElementTag, ElementProps...).Sends("change"),
 			prx.DefineElement(PanelTag, PropItem).Needs(Write).Mount(PointPanel, "", "Panel", map[string]string{"de": "Tafel"}),
 		),
+		plugin.Tool(ReadTool, readRecord),
+		plugin.Tool(WriteTool, writeRecord),
 	}
 }
 
-// Main runs the reference plugin as its program: describe, ui and serve
-// <socket>, as any plugin built on prx.
+// Main runs the reference plugin as its program: describe, ui, operation
+// and serve <socket>, as any plugin built on prx.
 func Main() { plugin.Init(App, Options()...) }
 
 // counter is a count that a holder of Write adds to on the server, that

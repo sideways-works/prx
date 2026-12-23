@@ -162,6 +162,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("a page rendered again keeps its cells", func(t *testing.T) { again(h)(t) })
 	t.Run("own code waits for approval and stays framed when trusted", func(t *testing.T) { approvals(h)(t) })
 	t.Run("the UI origin serves files alone", func(t *testing.T) { originServesFiles(h)(t) })
+	t.Run("a plugin's tools are checked around each call", operations(h))
 }
 
 // skip skips a check the host can't answer for want of an optional part.
