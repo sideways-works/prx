@@ -45,7 +45,10 @@ version line.
 - Fix: a handler of rounds over the socket got only the last round's
   host answers, so one that asked in two rounds lost the first round's.
   Each round's request now carries the answers of every round so far, an
-  answer of the same call and id taking the place of the one before.
+  answer of the same call and id taking the place of the one before. A
+  handler that read `host_answers[0]` as its round's answer finds its
+  answers by id instead. A host that runs a call on the command line
+  sends every round's answers too.
 
 ## v0.4.2
 

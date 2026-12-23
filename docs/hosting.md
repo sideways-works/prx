@@ -254,8 +254,8 @@ things. Each ask is a `prx.HostCall`, and the host answers each with a
   `host_answers`: the answers of every round so far, each round's after
   the last's, so a handler that asks in two rounds keeps the first
   round's answers. Over the socket the runtime keeps them; a host that
-  runs a call on the command line sends them all. A host MUST answer up
-  to eight rounds of one call and fail the call after the eighth.
+  runs a call on the command line MUST send them all. A host MUST answer
+  up to eight rounds of one call and fail the call after the eighth.
 - A host MUST make each distinct host call once per call it started (a
   `ui` call with all its asks and rounds) and answer its repeats from what
   it kept, so a call never reads twice and every ask sees the same
@@ -325,8 +325,10 @@ schema is at most `prx.MaxSchemaBytes` (64 KiB) and nests at most
 nothing.
 
 A host MAY check values with its own validator of 2020-12 or with prx's
-(`prx.ToolSchemas.CheckInput`, `CheckOutput`); both agree on every schema
-prx reads.
+(`prx.ToolSchemas.CheckInput`, `CheckOutput`). prx's compares numbers
+exactly; where a validator of floating-point numbers differs from it
+(`multipleOf` of a decimal fraction, integers beyond 2^53), prx's is the
+reference.
 
 ### Places
 

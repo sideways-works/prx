@@ -93,9 +93,13 @@ const typeObject = "object"
 // jsonTypes are the types a schema's type names.
 var jsonTypes = []string{"null", "boolean", typeObject, "array", "number", "string", "integer"}
 
-// maxExponent bounds a number's decimal exponent: a larger one is out of
-// the range prx reads, so reading it never costs more than its digits.
-const maxExponent = 400
+// maxExponent bounds a number's decimal exponent, and maxDigits how long
+// it is written: a number past either is out of the range prx reads, so
+// reading one costs little.
+const (
+	maxExponent = 400
+	maxDigits   = 1000
+)
 
 var (
 	errTrailing   = errors.New("more after the JSON value")
@@ -197,6 +201,10 @@ func depthOf(v any) int {
 // ratOf is a JSON number's exact value.
 func ratOf(n json.Number) (*big.Rat, error) {
 	s := string(n)
+	if len(s) > maxDigits {
+		return nil, errOutOfRange
+	}
+
 	if i := strings.IndexAny(s, "eE"); i >= 0 {
 		exp, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
 		if err != nil || exp > maxExponent || exp < -maxExponent {
@@ -628,7 +636,7 @@ func (f *fitter) fit(n *schemaNode, v any, at string, depth int) error {
 		}
 	}
 
-	if err := n.fitKind(v, at); err != nil {
+	if err := f.fitKind(n, v, at); err != nil {
 		return err
 	}
 
@@ -653,20 +661,41 @@ func (f *fitter) fit(n *schemaNode, v any, at string, depth int) error {
 }
 
 // fitKind checks type, enum and const.
-func (n *schemaNode) fitKind(v any, at string) error {
+func (f *fitter) fitKind(n *schemaNode, v any, at string) error {
 	if len(n.types) > 0 && !slices.ContainsFunc(n.types, func(t string) bool { return isType(v, t) }) {
 		return misfit(at, "of another type than %s", strings.Join(n.types, " or "))
 	}
 
-	if n.enum != nil && !n.enum[canon(v)] {
+	if n.enum == nil && !n.hasConst {
+		return nil
+	}
+
+	c, err := f.canon(v)
+	if err != nil {
+		return err
+	}
+
+	if n.enum != nil && !n.enum[c] {
 		return misfit(at, "none of the values enum lists")
 	}
 
-	if n.hasConst && canon(v) != n.cnst {
+	if n.hasConst && c != n.cnst {
 		return misfit(at, "not the value const names")
 	}
 
 	return nil
+}
+
+// canon is canon(v), its length charged against the check's steps.
+func (f *fitter) canon(v any) (string, error) {
+	c := canon(v)
+
+	f.steps += len(c) / 64
+	if f.steps > maxFitSteps {
+		return "", fmt.Errorf("%w: %w", ErrFit, errCostly)
+	}
+
+	return c, nil
 }
 
 func isType(v any, t string) bool {
@@ -764,7 +793,11 @@ func (f *fitter) fitArray(n *schemaNode, vs []any, at string, depth int) error {
 		seen := make(map[string]bool, len(vs))
 
 		for i, e := range vs {
-			c := canon(e)
+			c, err := f.canon(e)
+			if err != nil {
+				return err
+			}
+
 			if seen[c] {
 				return misfit(at+"/"+strconv.Itoa(i), "an item twice, where uniqueItems holds")
 			}

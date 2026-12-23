@@ -11,9 +11,11 @@ import (
 // offers as <plugin>.<tool> at [prx.PlaceInstance]. Neither names a write
 // scope: the writing tool writes the plugin's own records alone.
 var (
-	// ReadTool reads: it answers the words it was given and the place it
-	// ran at. Asked to, it tries a write (see [ToolInput]), which the host
-	// refuses, and it says whether the write went through; or it answers
+	// ReadTool reads: it asks the host whether the caller holds [Read]
+	// (page.require), then answers the words it was given and the place
+	// it ran at. Asked to, it tries a write in a round of its own after
+	// that (see [ToolInput]), which the host refuses, and says whether the
+	// write went through, so it needs both rounds' answers; or it answers
 	// an output its schema refuses.
 	ReadTool = prx.ToolInfo{
 		Name:        "record.read",
@@ -58,8 +60,12 @@ type ToolOutput struct {
 	Wrote *bool  `json:"wrote,omitempty"`
 }
 
-// writeID is the id of the tools' write host call, the same in a retry.
-const writeID = "record.write"
+// writeID is the id of the tools' write host call, the same in a retry;
+// holdsID the reading tool's page.require.
+const (
+	writeID = "record.write"
+	holdsID = "record.holds"
+)
 
 func readRecord(call prx.OperationCall) prx.OperationAnswer {
 	in, a, done := toolInput(call)
@@ -69,6 +75,10 @@ func readRecord(call prx.OperationCall) prx.OperationAnswer {
 
 	if in.BadOutput {
 		return prx.OperationAnswer{Output: json.RawMessage(`{"q":1,"place":"nowhere","extra":true}`)}
+	}
+
+	if _, ok := call.Answer(holdsID); !ok {
+		return prx.OperationAnswer{Host: []prx.HostCall{{Call: prx.HostRequire, ID: holdsID, Key: Read}}}
 	}
 
 	out := ToolOutput{Q: in.Q, Place: call.Place.Kind}

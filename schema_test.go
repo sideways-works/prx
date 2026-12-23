@@ -137,6 +137,26 @@ func TestSchemaFitsWithinBounds(t *testing.T) {
 		t.Errorf("a check that costs too much reads as not refused: %v", err)
 	}
 
+	big := `{"a":"` + strings.Repeat("x", 1<<20) + `"}`
+
+	branches, err := prx.ParseSchema(json.RawMessage(`{"items":{"anyOf":[` + strings.Repeat(`{"const":1},`, 99) + `{"const":1}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := branches.Fits(json.RawMessage(`[` + strings.Repeat(big+",", 9) + big + `]`)); !errors.Is(err, prx.ErrFit) || !strings.Contains(err.Error(), "costs too much") {
+		t.Errorf("large values compared in many branches: %v", err)
+	}
+
+	integer, err := prx.ParseSchema(json.RawMessage(`{"type":"integer"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := integer.Fits(json.RawMessage(strings.Repeat("9", 1001))); !errors.Is(err, prx.ErrFit) {
+		t.Errorf("a number of too many digits: %v", err)
+	}
+
 	if err := loop.Fits(json.RawMessage(`{`)); !errors.Is(err, prx.ErrFit) {
 		t.Errorf("not JSON: %v", err)
 	}

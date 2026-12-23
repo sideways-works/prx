@@ -195,7 +195,8 @@ so, when the host doesn't answer it:
   writing tool's call without an idempotency key, or with one of another
   form, is `invalid`; one key runs a writing tool once and answers again
   what it answered, another input under it is a `conflict`; and a reading
-  tool's write is refused. The host names a write of the plugin's own
+  tool's write, asked in a round after another, is refused, the tool
+  seeing both rounds' answers. The host names a write of the plugin's own
   records (`Operations.Write`) and counts the writes it made;
 - `hosttest.Pins`: an event after the pin was removed ends the page as
   `gone`;

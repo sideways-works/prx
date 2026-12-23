@@ -1,8 +1,10 @@
 package hosttest
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -133,24 +135,13 @@ func (h *opsHost) refuses(info prx.ToolInfo, schemas prx.ToolSchemas, as Viewer,
 	return ""
 }
 
+// run makes the call on the plugin's command line, as a host that runs
+// each round as a program does, every round with the answers of the
+// rounds before but where lax is "rounds".
 func (h *opsHost) run(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSchemas, as Viewer, input json.RawMessage, key string) Operated {
 	tb.Helper()
 
-	host := plugin.HostFunc(func(c prx.HostCall) prx.HostAnswer {
-		if c.Call != opsWrite.Call {
-			return prx.HostAnswer{Error: "no such call"}
-		}
-
-		if !info.Writes && h.lax != "readonly" {
-			return prx.HostAnswer{Error: "the tool doesn't write"}
-		}
-
-		h.writes++
-
-		return prx.HostAnswer{Answer: json.RawMessage(`true`)}
-	})
-
-	k, err := plugin.NewKit(App, host, nil, Options()...)
+	p, err := plugin.New(App, Options()...)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -160,21 +151,80 @@ func (h *opsHost) run(tb testing.TB, info prx.ToolInfo, schemas prx.ToolSchemas,
 		place = prx.PlaceOrg
 	}
 
-	a, err := k.Operate(prx.OperationCall{
-		Tool: info.Name, Input: input, Place: prx.Place{Kind: place, ID: "one"},
+	call := prx.OperationCall{
+		Protocol: prx.OperationProtocol, Tool: info.Name, Input: input, Place: prx.Place{Kind: place, ID: "one"},
 		Caller: prx.Caller{Subject: string(as), Role: string(as)}, IdempotencyKey: key,
-	})
-
-	switch {
-	case err != nil:
-		return Operated{Code: prx.OperationFailed}
-	case a.Error != nil:
-		return Operated{Code: prx.OperationCodeOf(a.Error.Code)}
-	case h.lax != "output" && schemas.CheckOutput(a.Output) != nil:
-		return Operated{Code: prx.OperationFailed}
 	}
 
-	return Operated{Output: a.Output}
+	for range 8 {
+		a, ok := operateOnce(tb, p, call)
+
+		switch {
+		case !ok:
+			return Operated{Code: prx.OperationFailed}
+		case len(a.Host) > 0:
+			if h.lax == "rounds" {
+				call.HostAnswers = nil
+			}
+
+			for _, c := range a.Host {
+				call.HostAnswers = append(call.HostAnswers, h.answer(info, as, c))
+			}
+
+			continue
+		case a.Error != nil:
+			return Operated{Code: prx.OperationCodeOf(a.Error.Code)}
+		case h.lax != "output" && schemas.CheckOutput(a.Output) != nil:
+			return Operated{Code: prx.OperationFailed}
+		}
+
+		return Operated{Output: a.Output}
+	}
+
+	return Operated{Code: prx.OperationFailed}
+}
+
+// operateOnce runs one round of the call, and says whether its answer
+// keeps the contract.
+func operateOnce(tb testing.TB, p *plugin.Plugin, call prx.OperationCall) (prx.OperationAnswer, bool) {
+	tb.Helper()
+
+	in, err := json.Marshal(call)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if p.Main([]string{prx.CallOperation}, bytes.NewReader(in), &out) != 0 {
+		return prx.OperationAnswer{}, false
+	}
+
+	var a prx.OperationAnswer
+	if err := json.Unmarshal(out.Bytes(), &a); err != nil {
+		return prx.OperationAnswer{}, false
+	}
+
+	return a, a.Check() == nil
+}
+
+// answer is the host's answer to a tool's host call, made as the caller:
+// the write for a writing tool alone.
+func (h *opsHost) answer(info prx.ToolInfo, as Viewer, c prx.HostCall) prx.HostAnswer {
+	a := prx.HostAnswer{Call: c.Call, ID: c.ID}
+
+	switch {
+	case c.Call == prx.HostRequire:
+		a.Answer = json.RawMessage(strconv.FormatBool(slices.Contains(opsGrants[as], c.Key)))
+	case c.Call != opsWrite.Call:
+		a.Error = "no such call"
+	case !info.Writes && h.lax != "readonly":
+		a.Error = "the tool doesn't write"
+	default:
+		h.writes++
+		a.Answer = json.RawMessage(`true`)
+	}
+
+	return a
 }
 
 // A host that offers tools as hosting says passes the checks.
@@ -193,6 +243,7 @@ func TestTheOperationsChecksFailALaxHost(t *testing.T) {
 		"key":      opsKey,
 		"once":     opsOnce,
 		"readonly": opsReadOnly,
+		"rounds":   opsReadOnly,
 	} {
 		if !fails(check(&opsHost{lax: lax})) {
 			t.Errorf("the kit passes a host that skips the %s check", lax)
