@@ -336,7 +336,9 @@ not fitting once the work passes a bound that grows with the value's
 size, so a few schemas applied once to each part of any value within
 `prx.MaxOperationInput` fit. A check of a schema of 64 KiB against a
 value of 1 MiB ends within about 150 ms of CPU, reading the value
-included. A host that checks with its own validator MUST bound its work
+included, and so does one whose branches fail: a branch that doesn't
+fit is dropped without its error being written out, and an error names a
+long key by its start and its length. A host that checks with its own validator MUST bound its work
 as well, at install (the examples) and for every call.
 
 A host MAY check values with its own validator of 2020-12 or with prx's
@@ -431,18 +433,31 @@ A writing tool takes an idempotency key, the caller's. A host MUST:
   kept, without a call, for at least 24 hours after it finished. A call
   refused before the plugin ran holds no key;
 - answer a key whose call is still running as `conflict`, without a
-  call. The host holds a running key under a lease no longer than the
-  call's deadline, renewed while the call runs: a key whose host died
-  with its call running is free once the lease passed, and another node
-  takes it.
+  call.
+
+A host marks a running key as held by the node running its call until
+the call ends. The key is free again once the call's deadline has
+passed, or once the host detects that node is gone; another node may
+then take it. A host MAY do this with a lease no longer than the call's
+deadline.
 
 Each write a writing tool's call makes is idempotent under the call's
 key. A host MUST:
 
+- refuse a writing tool's write host call that has no `id`, as the host
+  call's error: over the socket the runtime names an ask without one by
+  what it asks, but a call on the command line gets no such name, and a
+  write without an id can't be told from another;
 - keep a record of each write host call it made, under a key of its own
   made of the call's key, held as the call's is (caller, plugin, tool,
-  place and key), and the host call's `id`, with the SHA-256 of the host
-  call as the plugin asked it;
+  place and key), and the host call's `id`, with a digest: the SHA-256 of
+  the host call as the host read it, a `prx.HostCall` encoded again with
+  `encoding/json` (`json.Marshal`), not of the bytes the plugin sent, so
+  the same write sent with its fields in another order or other spacing
+  is the same write;
+- keep each record for at least 24 hours after its write: a call that
+  ended without an answer has no time it finished, so a record is kept
+  from its write;
 - answer a write asked again under that record's key with the same
   digest from the record, without writing again;
 - refuse a write asked under that record's key with another digest, as
@@ -458,9 +473,10 @@ A run that ends without an answer leaves the key free: one past its
 deadline, one whose process ended, and one the plugin ended with an
 `error` frame rather than `out` (a tool that crashed: the runtime ends
 the call so) or, on the command line, a failing exit. A host keeps no
-answer for such a key, `failed` included: a retry with the same key runs the tool
-again, and the writes the first run made are answered from their records,
-not made again, since the tool asks them under the same ids and bodies.
+answer for such a key, `failed` included: a retry with the same key runs
+the tool again, and the writes the first run made are answered from their
+records, not made again, since the tool asks them under the same ids and
+bodies.
 A tool gives each write host call an id of its own that a retry asks
 again (`plugin.ToolFunc`).
 
@@ -1045,9 +1061,11 @@ A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is. The README
 lists the checks. A check that needs a method the host doesn't answer
 (an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
-`Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST it covers
-and the method; a host that conforms answers them all, `Operations`
-where it offers operations. The host approves the reference plugin's own
+`Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST
+it covers and the method; a host that conforms answers them all,
+`Operations` where it offers operations. A host with more than one path
+that runs a plugin's own calls (over the socket and on the command line,
+or one per kind of call) runs `Rounds` through each of them. The host approves the reference plugin's own
 code and grants it no trust; `Approvals` looks at the unapproved and the
 trusted plugin on its own. A host that offers operations offers the
 reference plugin's two tools at `instance`; neither names a write scope,
@@ -1077,7 +1095,9 @@ review keep them:
 - of operations: the install checks of a plugin's tools (the kit installs
   one plugin), the unreviewed-change rules, the order of a call's checks
   beyond what refusing it before the plugin runs shows, how long a key is
-  kept, a key held while its call runs and its lease, a write's record
+  kept, a key held while its call runs and freed when its node is gone,
+  a write without an id refused (the kit's tools give each an id), how
+  long a write's record is kept, a write's record
   refusing another body under its id (the kit names one write,
   `Operations.Write`, and so asks no other body), a write and its record
   committing together, a validator's bound on its work, and what a

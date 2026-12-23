@@ -14,7 +14,8 @@ type Rounds interface {
 	// its rounds included, each host call made as as. It answers the
 	// plugin's last answer, or ok false when the call failed. Over the
 	// socket the runtime keeps every round's answers; a host that runs
-	// calls on the command line sends them all.
+	// calls on the command line sends them all. A host with more than one
+	// path that runs a plugin's own calls runs the check through each.
 	Handled(tb testing.TB, as Viewer, in json.RawMessage) (out json.RawMessage, ok bool)
 }
 

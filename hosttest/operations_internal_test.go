@@ -256,6 +256,10 @@ func (h *opsHost) answer(info prx.ToolInfo, as Viewer, scope string, c prx.HostC
 		a.Error = "the tool doesn't write"
 
 		return a
+	case c.ID == "":
+		a.Error = "a write without an id"
+
+		return a
 	}
 
 	raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings and JSON

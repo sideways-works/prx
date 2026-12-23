@@ -161,6 +161,8 @@ func (h *kitHost) answer(info prx.ToolInfo, as hosttest.Viewer, scope string, c 
 		return prx.HostAnswer{Error: "no such call"}
 	case !info.Writes:
 		return prx.HostAnswer{Error: "the tool doesn't write"}
+	case c.ID == "":
+		return prx.HostAnswer{Error: "a write without an id"}
 	}
 
 	raw, _ := json.Marshal(c) //nolint:errcheck,errchkjson // strings and JSON
