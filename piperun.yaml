@@ -132,8 +132,13 @@ pipelines:
               registry=$(node -p 'require("./package.json").publishConfig?.registry')
               [ "$name" = @sideways-works/prx ] && [ "$registry" = https://npm.pkg.github.com ] ||
                 { echo "package.json doesn't publish @sideways-works/prx to npm.pkg.github.com" >&2; exit 1; }
-              git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | grep -q "^$(git rev-parse HEAD)\s" ||
-                { echo "the tag v$version, which package.json's version names, isn't at this commit" >&2; exit 1; }
+              # a tag's build names its tag; a run by hand looks for it at the commit
+              if [ -n "${PIPERUN_TAG:-}" ]; then
+                [ "$PIPERUN_TAG" = "v$version" ] || { echo "the tag $PIPERUN_TAG names another version than package.json's $version" >&2; exit 1; }
+              else
+                git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | grep -q "^$(git rev-parse HEAD)\s" ||
+                  { echo "the tag v$version, which package.json's version names, isn't at this commit" >&2; exit 1; }
+              fi
 
               npm ci --no-audit --no-fund
               npm run -s build
