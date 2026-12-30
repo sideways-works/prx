@@ -10,22 +10,24 @@ import (
 
 // Bridges is a host that offers named bridges to a plugin's own UI
 // (hosting's "Named bridges"). Its bridges are its own, so the host names
-// the calls the kit makes of them.
+// the calls the kit makes of them. The plugin is the reference plugin, or,
+// when the host's bridges need what the reference plugin doesn't describe,
+// a plugin of the host's own for tests with the reference plugin's own UI
+// and its two accesses, granted alike.
 type Bridges interface {
 	// Offered names the bridges the host declares in the bridge's
-	// handshake with the reference plugin's own UI, mounted as Frame
-	// says.
+	// handshake with the plugin's own UI, mounted as Frame says.
 	Offered(tb testing.TB) []string
 	// Probe is a call of one of the offered bridges, of the host's
 	// choosing, that [Writer] may make and [Reader] may not, as the host
-	// grants the reference plugin's accesses.
+	// grants the plugin's accesses.
 	Probe(tb testing.TB) BridgeCall
 	// Ungranted is a call of an offered bridge that needs what the
-	// reference plugin wasn't granted, which no viewer may make, and
+	// plugin wasn't granted, which no viewer may make, and
 	// whether the host has one: ok false when every call of its bridges
 	// needs no more than any plugin offered them holds.
 	Ungranted(tb testing.TB) (c BridgeCall, ok bool)
-	// Bridge makes c for as, as the reference plugin's own UI makes it:
+	// Bridge makes c for as, as the plugin's own UI makes it:
 	// through the host's own path from its bridge handler, with the
 	// viewer's identity the host adds, and the bridge's name checked
 	// against those it offers. It answers the call's answer, or the code
