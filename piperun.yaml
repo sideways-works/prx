@@ -185,61 +185,60 @@ pipelines:
             secrets: {GITHUB_TOKEN: github-release}
             rerun: safe
             env: {REPOSITORY: sideways-works/prx, PACKAGE: "@sideways-works/prx", PREFIX: sideways-works-prx}
-            run:
-              - node
-              - --input-type=module
-              - -e
-              - |
-                import { createHash } from "node:crypto";
-                import { readFileSync } from "node:fs";
+            # a shell's here-document: a command's arguments would expand ${...}
+            shell: |
+              node --input-type=module <<'SCRIPT'
+              import { createHash } from "node:crypto";
+              import { readFileSync } from "node:fs";
 
-                const token = process.env.GITHUB_TOKEN ?? "";
-                delete process.env.GITHUB_TOKEN;
-                if (!token) throw new Error("GITHUB_TOKEN is empty");
+              const token = process.env.GITHUB_TOKEN ?? "";
+              delete process.env.GITHUB_TOKEN;
+              if (!token) throw new Error("GITHUB_TOKEN is empty");
 
-                const repo = process.env.REPOSITORY;
-                const tag = readFileSync("pack/tag", "utf8").trim();
-                const version = tag.replace(/^v/, "");
-                const file = `${process.env.PREFIX}-${version}.tgz`;
-                const body = readFileSync(`release/${file}`);
-                const digest = `sha256:${createHash("sha256").update(body).digest("hex")}`;
-                const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
+              const repo = process.env.REPOSITORY;
+              const tag = readFileSync("pack/tag", "utf8").trim();
+              const version = tag.replace(/^v/, "");
+              const file = `${process.env.PREFIX}-${version}.tgz`;
+              const body = readFileSync(`release/${file}`);
+              const digest = `sha256:${createHash("sha256").update(body).digest("hex")}`;
+              const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
 
-                const github = (url, init = {}) =>
-                  fetch(url.startsWith("https:") ? url : `https://api.github.com/repos/${repo}${url}`, {
-                    ...init,
-                    headers: {
-                      accept: "application/vnd.github+json",
-                      authorization: `Bearer ${token}`,
-                      "x-github-api-version": "2022-11-28",
-                      ...init.headers,
-                    },
-                  });
-                const json = async (res) => {
-                  if (!res.ok) throw new Error(`GitHub answered ${res.status}: ${await res.text()}`);
-                  return res.json();
-                };
+              const github = (url, init = {}) =>
+                fetch(url.startsWith("https:") ? url : `https://api.github.com/repos/${repo}${url}`, {
+                  ...init,
+                  headers: {
+                    accept: "application/vnd.github+json",
+                    authorization: `Bearer ${token}`,
+                    "x-github-api-version": "2022-11-28",
+                    ...init.headers,
+                  },
+                });
+              const json = async (res) => {
+                if (!res.ok) throw new Error(`GitHub answered ${res.status}: ${await res.text()}`);
+                return res.json();
+              };
 
-                let res = await github(`/releases/tags/${tag}`);
-                if (res.status === 404) {
-                  res = await github("/releases", {
-                    method: "POST",
-                    body: JSON.stringify({ tag_name: tag, name: tag, body: `${process.env.PACKAGE} ${version}`, make_latest: "legacy" }),
-                  });
-                  // another run made it meanwhile
-                  if (res.status === 422) res = await github(`/releases/tags/${tag}`);
+              let res = await github(`/releases/tags/${tag}`);
+              if (res.status === 404) {
+                res = await github("/releases", {
+                  method: "POST",
+                  body: JSON.stringify({ tag_name: tag, name: tag, body: `${process.env.PACKAGE} ${version}`, make_latest: "legacy" }),
+                });
+                // another run made it meanwhile
+                if (res.status === 422) res = await github(`/releases/tags/${tag}`);
+              }
+              const release = await json(res);
+
+              const there = release.assets.find((a) => a.name === file);
+              if (there) {
+                if (there.digest === digest) {
+                  console.log(`${there.browser_download_url} is already attached\n${integrity}`);
+                  process.exit(0);
                 }
-                const release = await json(res);
+                throw new Error(`${tag} already has a ${file} that differs from this one (${there.digest ?? `${there.size} bytes`}); left as it is`);
+              }
 
-                const there = release.assets.find((a) => a.name === file);
-                if (there) {
-                  if (there.digest === digest) {
-                    console.log(`${there.browser_download_url} is already attached\n${integrity}`);
-                    process.exit(0);
-                  }
-                  throw new Error(`${tag} already has a ${file} that differs from this one (${there.digest ?? `${there.size} bytes`}); left as it is`);
-                }
-
-                const upload = `${release.upload_url.replace(/\{.*\}$/, "")}?name=${encodeURIComponent(file)}`;
-                const asset = await json(await github(upload, { method: "POST", headers: { "content-type": "application/gzip" }, body }));
-                console.log(`attached ${asset.browser_download_url}\n${integrity}`);
+              const upload = `${release.upload_url.replace(/\{.*\}$/, "")}?name=${encodeURIComponent(file)}`;
+              const asset = await json(await github(upload, { method: "POST", headers: { "content-type": "application/gzip" }, body }));
+              console.log(`attached ${asset.browser_download_url}\n${integrity}`);
+              SCRIPT
