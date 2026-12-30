@@ -4,6 +4,7 @@ package prx_test
 
 import (
 	"encoding/json"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func worstCases(t *testing.T) map[string][2]string {
 	}
 }
 
-// cpu is the process's CPU time so far, the machine's load aside.
+// cpu is the process's CPU time so far.
 func cpu(t *testing.T) time.Duration {
 	t.Helper()
 
@@ -95,14 +96,52 @@ func cpu(t *testing.T) time.Duration {
 	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
 }
 
+// cpuOf is the CPU time f takes, after a collection so that none of the
+// garbage before it is counted.
+func cpuOf(t *testing.T, f func()) time.Duration {
+	t.Helper()
+
+	runtime.GC()
+
+	start := cpu(t)
+
+	f()
+
+	return cpu(t) - start
+}
+
+// reference is a fixed workload outside prx: decoding a value at
+// MaxOperationInput with encoding/json. A machine that is slower, or
+// loaded, takes longer over it in the same measure as over a check.
+func reference(t *testing.T) func() {
+	t.Helper()
+
+	item := `{"k":[1,2.5,"x"]},`
+	doc := []byte("[" + strings.Repeat(item, (prx.MaxOperationInput-2)/len(item)-1) + "{}]")
+
+	return func() {
+		var v any
+		if err := json.Unmarshal(doc, &v); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// fitsBudget is how many references a check may take: the slowest case
+// takes under two, so one three times slower fails on any machine.
+const fitsBudget = 4
+
 // However a schema and a value are made, within their bounds, checking
-// one against the other takes little time: well under a second of CPU,
-// the bound kept loose for a machine shared with other work.
+// one against the other takes at most fitsBudget references, timed beside
+// it. A case over it is timed again, up to five times in all, and judged
+// by the fastest of each, so a burst of other work doesn't fail it.
 func TestSchemaFitsInLittleTime(t *testing.T) {
 	cases := worstCases(t)
 	for name, c := range largeValues() {
 		cases["fitting: "+name] = c
 	}
+
+	ref := reference(t)
 
 	for name, c := range cases {
 		if len(c[0]) > prx.MaxSchemaBytes || len(c[1]) > prx.MaxOperationInput {
@@ -114,21 +153,22 @@ func TestSchemaFitsInLittleTime(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 
-		runtime.GC()
+		took, base := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
 
-		start, wall := cpu(t), time.Now()
-
-		// the error written out, as a host logs it
-		if err = s.Fits(json.RawMessage(c[1])); err != nil {
-			_ = err.Error()
+		for try := 0; try < 5 && (try == 0 || took > fitsBudget*base); try++ {
+			base = min(base, cpuOf(t, ref))
+			took = min(took, cpuOf(t, func() {
+				// the error written out, as a host logs it
+				if err = s.Fits(json.RawMessage(c[1])); err != nil {
+					_ = err.Error()
+				}
+			}))
 		}
 
-		took := cpu(t) - start
+		t.Logf("%s: refused %v, %v of CPU, %.2f references of %v", name, err != nil, took, float64(took)/float64(base), base)
 
-		t.Logf("%s: refused %v, %v of CPU, %v", name, err != nil, took, time.Since(wall))
-
-		if took > 500*time.Millisecond {
-			t.Errorf("%s took %v of CPU", name, took)
+		if took > fitsBudget*base {
+			t.Errorf("%s took %v of CPU, more than %d references of %v", name, took, fitsBudget, base)
 		}
 	}
 }
