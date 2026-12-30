@@ -128,6 +128,15 @@ export class PageClient {
   private readonly moving = new Set<number>();
   private readonly navs = new Set<number>();
   private readonly arrived = new Map<string, { value?: unknown; error?: string }>();
+  // asked are the messages sent to the host while it held the page whose
+  // answer hasn't come; the worker takes the page over only once none is
+  // on its way, so no answer overwrites what changed in the browser
+  private readonly asked = new Set<number>();
+  // waiting is the render a takeover tries again from, once every answer
+  // asked for came
+  private waiting: Render | undefined;
+  // handed is the first id after the worker took the page over
+  private handed = 0;
   private props: Record<string, string>;
   // wanted are the props asked for, which a render on its way may not have
   private wanted: Record<string, string>;
@@ -191,7 +200,7 @@ export class PageClient {
   renderAgain(): number | undefined {
     if (this.stopped || this.gone || this.state.ended) return undefined;
     const n = this.next++;
-    if (!this.conn.send({ id: n, again: true })) return undefined;
+    if (!this.ask({ id: n, again: true })) return undefined;
     this.schedule();
     return n;
   }
@@ -247,6 +256,8 @@ export class PageClient {
   // on another, what the old one says is dropped.
   private sink(): Sink {
     const opened = ++this.opened;
+    // nothing asked on the old connection gets its answer
+    this.asked.clear();
     const current = () => !this.gone && opened === this.opened;
     return {
       render: (r) => {
@@ -268,13 +279,17 @@ export class PageClient {
       lost: (afresh) => {
         if (!current()) return;
         // no answer comes for what was sent on it
+        this.asked.clear();
         this.settle();
         if (afresh) this.set({ stale: true, reconnecting: this.rendered });
+        else this.tryAgain();
       },
       end: (e) => {
         if (!current()) return;
         // nothing the worker does reaches the host any more
         this.drop();
+        this.asked.clear();
+        this.waiting = undefined;
         this.settle();
         clearInterval(this.fresh);
         this.set({ ended: e, failed: true, stale: false, going: false, reconnecting: false });
@@ -424,8 +439,11 @@ export class PageClient {
   }
 
   // takeOver starts the plugin's worker on the server's render and hands
-  // it the page once it renders the same tree.
-  private async takeOver(r: Render) {
+  // it the page once it renders the same tree, and no answer the host
+  // owes is on its way. again: it tries again after the page moved on,
+  // from a render whose reads may be old, so a tree that differs leaves
+  // the page on the server until the next render.
+  private async takeOver(r: Render, again = false) {
     const opts = this.opts.worker;
     const page = this.opts.page;
     if (
@@ -451,7 +469,13 @@ export class PageClient {
       w.release(this.workerPage);
       return;
     }
+    if (this.asked.size) {
+      w.release(this.workerPage);
+      this.wait(r);
+      return;
+    }
     const now = this.state.tree;
+    const had = this.state.cells;
     let o: WorkerOut;
     try {
       o = await w.call({
@@ -468,20 +492,31 @@ export class PageClient {
       this.fail(failure("died", e), false);
       return;
     }
-    if (this.gone || !now || this.state.tree !== now) {
-      // the page moved on meanwhile: the next render tries again
+    if (this.gone || this.gaveUp || !now) {
       w.release(this.workerPage);
       this.tried = false;
+      return;
+    }
+    if (this.state.tree !== now || this.state.cells !== had || this.asked.size) {
+      // the page moved on meanwhile, or an answer is on its way
+      w.release(this.workerPage);
+      this.wait(r);
       return;
     }
     const differs =
       JSON.stringify(o.tree) === JSON.stringify(now) ? undefined : firstDifference(now, o.tree);
     if (differs) {
       w.release(this.workerPage);
+      if (again) {
+        this.tried = false;
+        this.log("takeover skipped", { page, at: differs });
+        return;
+      }
       this.fail(new BrowserFailure("mismatch", `the first difference is at ${differs}`), false);
       return;
     }
     this.worker = w;
+    this.handed = this.next;
     w.listen(
       this.workerPage,
       (pushed) => this.fromWorker(pushed),
@@ -492,9 +527,27 @@ export class PageClient {
     this.log("takeover", { page });
   }
 
+  // wait tries the takeover again from r once every answer asked for came.
+  private wait(r: Render) {
+    this.tried = false;
+    this.waiting = r;
+    this.log("takeover waits", { page: this.opts.page, answers: this.asked.size });
+    this.tryAgain();
+  }
+
+  // tryAgain starts the waiting takeover when no answer is on its way.
+  private tryAgain() {
+    const r = this.waiting;
+    if (!r || this.asked.size || this.worker || this.gone || this.gaveUp || this.state.ended)
+      return;
+    this.waiting = undefined;
+    void this.takeOver(r, true);
+  }
+
   private show(r: Render) {
     if (!this.tried && r.fallback !== undefined) this.fallback = r.fallback;
     this.rendered = true;
+    this.waiting = undefined;
     this.set({
       tree: r.tree,
       cells: r.cells ?? {},
@@ -519,9 +572,15 @@ export class PageClient {
   private onReply(r: Answer) {
     const write = r.event !== undefined ? this.writes.get(r.event) : undefined;
     if (r.event !== undefined) this.writes.delete(r.event);
+    if (r.event !== undefined) this.asked.delete(r.event);
+    // the answer to what was sent before the worker held the page is older
+    // than the worker's cells, which it would overwrite
+    const late = r.event !== undefined && r.event < this.handed && write === undefined;
     const tree = this.state.tree;
     if (r.ops && tree) {
-      if (this.worker) {
+      if (late && this.worker) {
+        this.log("late answer dropped", { event: r.event });
+      } else if (this.worker) {
         const cells: Record<string, unknown> = {};
         for (const o of r.ops) if (o.op === "cell" && o.id && o.v !== undefined) cells[o.id] = o.v;
         if (Object.keys(cells).length)
@@ -547,14 +606,23 @@ export class PageClient {
       notice: r.type === "patch" ? undefined : r.text,
       refused: r.code ? { code: r.code } : undefined,
     });
+    this.tryAgain();
   }
 
   // out sends a message through the transport. A read it doesn't carry
   // fails, so the worker asks no more for it.
   private out(m: Outgoing) {
     if (this.stopped || this.gone || this.state.ended) return;
-    if (!this.conn.send(m) && m.type === "read" && typeof m.need === "string")
+    if (!this.ask(m) && m.type === "read" && typeof m.need === "string")
       this.answered(m.need, undefined, "unanswered");
+  }
+
+  // ask sends a message and, while the host holds the page, notes that
+  // its answer is on its way; it answers whether the transport took it.
+  private ask(m: Outgoing): boolean {
+    if (!this.conn.send(m)) return false;
+    if (!this.worker && typeof m.id === "number" && m.type !== "read") this.asked.add(m.id);
+    return true;
   }
 
   // event sends a person's event: to the worker when it holds the page.
@@ -573,6 +641,6 @@ export class PageClient {
       return true;
     }
     if (this.stopped || this.gone || this.state.ended) return false;
-    return this.conn.send({ id: n, ...e });
+    return this.ask({ id: n, ...e });
   }
 }

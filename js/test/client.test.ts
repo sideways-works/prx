@@ -161,6 +161,90 @@ describe("the page socket", () => {
     c.close();
   });
 
+  it("hands the page to the worker only once the host answered what it was sent", async () => {
+    routes["/b/"] = () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    routes["/x/pages/p?"] = () => ({ ...first, wasm: "/b/p.wasm", env: {} });
+    const starts: Record<string, unknown>[] = [];
+    let held: (() => void) | undefined;
+    FakeWorker.onPost = (w, m) => {
+      if (m.module) w.answer({ ready: true });
+      else if (typeof m.call === "string") {
+        const call = JSON.parse(m.call);
+        const answer = () => w.answer({ id: m.id, out: JSON.stringify({ tree }) });
+        if (call.op !== "start") w.answer({ id: m.id, out: "{}" });
+        else if (starts.push(call) === 1) held = answer;
+        else answer();
+      }
+    };
+    const logged: string[] = [];
+    const c = new PageClient({
+      base: "/x/pages/p",
+      page: "p",
+      props: {},
+      lang: "en",
+      again: 0,
+      worker: { script: "/prx-worker.js" },
+      log: (what) => logged.push(what),
+    });
+    for (let i = 0; i < 10 && !held; i++) await new Promise((r) => setTimeout(r, 5));
+    const s = FakeSocket.all[0];
+    s?.open();
+    // the server holds the page: the event goes to it, and its answer waits
+    const id = c.press("root/add", "@click");
+    expect(s?.sent.at(-1)).toEqual({ id, key: "root/add", action: "@click" });
+    held?.();
+    for (let i = 0; i < 10 && !logged.includes("takeover waits"); i++) await tick();
+    expect(logged).toContain("takeover waits");
+    expect(c.state.local).toBe(false);
+    s?.push({ type: "patch", seq: 2, event: id, ops: [{ op: "cell", id: "n", v: 1 }] });
+    for (let i = 0; i < 10 && !c.state.local; i++) await tick();
+    expect(c.state.local).toBe(true);
+    expect(c.state.cells).toEqual({ n: 1 });
+    expect(starts).toHaveLength(2);
+    expect(starts[1]?.cells).toEqual({ n: 1 });
+    c.close();
+  });
+
+  it("keeps the worker's cells from a late answer to what the server was sent", async () => {
+    routes["/b/"] = () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    routes["/x/pages/p?"] = () => ({ ...first, wasm: "/b/p.wasm", env: {} });
+    const ops: string[] = [];
+    let held: (() => void) | undefined;
+    FakeWorker.onPost = (w, m) => {
+      if (m.module) w.answer({ ready: true });
+      else if (typeof m.call === "string") {
+        const call = JSON.parse(m.call);
+        ops.push(call.op);
+        const answer = () =>
+          w.answer({ id: m.id, out: JSON.stringify(call.op === "start" ? { tree } : {}) });
+        if (call.op === "start" && !held) held = answer;
+        else answer();
+      }
+    };
+    const c = new PageClient({
+      base: "/x/pages/p",
+      page: "p",
+      props: {},
+      lang: "en",
+      again: 0,
+      worker: { script: "/prx-worker.js" },
+    });
+    for (let i = 0; i < 10 && !held; i++) await new Promise((r) => setTimeout(r, 5));
+    const s = FakeSocket.all[0];
+    s?.open();
+    const id = c.press("root/add", "@click");
+    held?.();
+    s?.push({ type: "patch", seq: 2, event: id, ops: [{ op: "cell", id: "n", v: 1 }] });
+    for (let i = 0; i < 10 && !c.state.local; i++) await tick();
+    expect(c.state.local).toBe(true);
+    // the host answers the same event again, once the worker holds the page
+    s?.push({ type: "patch", seq: 3, event: id, ops: [{ op: "cell", id: "n", v: 7 }] });
+    for (let i = 0; i < 5; i++) await tick();
+    expect(ops).not.toContain("cells");
+    expect(c.state.local).toBe(true);
+    c.close();
+  });
+
   it("leaves the browser when the worker draws what the host wouldn't keep", async () => {
     routes["/b/"] = () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
     routes["/x/pages/q?"] = () => ({ ...first, wasm: "/b/q.wasm", env: {} });

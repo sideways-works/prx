@@ -3,6 +3,24 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.5.2
+
+### js: the worker takes a page over once the host answered
+
+- Fixed: `PageClient` handed a page to the plugin's worker while an event
+  sent to the server waited for its answer. The answer then reached the
+  worker as cells and overwrote what changed in the browser since: a box
+  ticked there came undone. The worker now takes the page over only once
+  every message the server was sent has its answer, and tries again by
+  itself as soon as the last one arrives, from the cells it brought.
+- Fixed: a takeover whose cells changed while the worker started handed
+  over the cells from before; it tries again from the new ones.
+- An answer to an event numbered before the worker took the page over no
+  longer reaches the worker, so it can't overwrite the worker's cells.
+- A takeover tried again from a render whose reads have moved on leaves
+  the page on the server, rather than failing it, when the trees differ;
+  the next render tries again.
+
 ## v0.5.1
 
 ### hosttest: the tools come in a plugin of kind operation
