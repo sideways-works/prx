@@ -43,12 +43,21 @@ export type Request =
   | { op: "navigate"; href: string }
   | { op: "toast"; message: string; tone: Tone }
   | { op: "confirm"; message: string }
-  | { op: "event"; name: string; value?: unknown };
+  | { op: "event"; name: string; value?: unknown }
+  | { op: "bridge"; name: string; call: string; args?: unknown };
 
 // Codes say why a request failed: its deadline passed, its caller
 // canceled it, the host refused it (a check, or the host's own refusal),
-// the host failed it, the host can't be reached, or the bridge closed.
-export type Code = "deadline" | "canceled" | "refused" | "failed" | "unreachable" | "closed";
+// the host failed it, the host can't be reached, the bridge closed, or
+// the host offers no bridge of the name asked.
+export type Code =
+  | "deadline"
+  | "canceled"
+  | "refused"
+  | "failed"
+  | "unreachable"
+  | "closed"
+  | "unoffered";
 
 export class BridgeError extends Error {
   readonly code: Code;
@@ -73,10 +82,16 @@ export type Down =
   | { t: "push"; id: number; data: unknown }
   | { t: "context"; value: Context };
 
-// The handshake's messages on the windows, before the port exists.
+// The handshake's messages on the windows, before the port exists. The
+// welcome names the bridges the host offers (bridges); a welcome without
+// them, an older host's, offers none. Adding them left the version at 1,
+// which every host since the first takes.
 export const hello = "prx-bridge-hello";
 export const welcome = "prx-bridge-welcome";
 export const version = 1;
+
+// The most bridges a host offers one UI.
+export const maxBridges = 32;
 
 // The longest a request may wait, and how long it waits when its caller
 // names no deadline.
@@ -106,6 +121,34 @@ export function routeRefusal(route: unknown): string | undefined {
   if (query.length > 0 && !/^[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$/.test(query))
     return `route ${JSON.stringify(route)}: its query`;
   return undefined;
+}
+
+// bridgeNameRefusal says why name can't be a bridge's: lower-case words
+// joined by dashes, at most 64 characters.
+export function bridgeNameRefusal(name: unknown): string | undefined {
+  return typeof name === "string" && name.length <= 64 && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)
+    ? undefined
+    : `bridge ${JSON.stringify(name)}: lower-case words joined by dashes, at most 64 characters`;
+}
+
+// bridgeCallRefusal says why op can't be a call of a bridge: lower-case
+// words joined by dots, dashes or underscores, at most 64 characters.
+export function bridgeCallRefusal(op: unknown): string | undefined {
+  return typeof op === "string" && op.length <= 64 && /^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/.test(op)
+    ? undefined
+    : `call ${JSON.stringify(op)}: lower-case words joined by dots, dashes or underscores, at most 64 characters`;
+}
+
+// bridgesRefusal says what is wrong with the bridges a host offers: at
+// most maxBridges names, each a bridge's and named once.
+export function bridgesRefusal(names: unknown): string | undefined {
+  if (!Array.isArray(names) || names.length > maxBridges)
+    return `the bridges offered: a list of at most ${maxBridges} names`;
+  for (const n of names) {
+    const why = bridgeNameRefusal(n);
+    if (why) return why;
+  }
+  return new Set(names).size === names.length ? undefined : "the bridges offered: each named once";
 }
 
 // hrefRefusal says why the UI may not take the viewer to href: only a path
@@ -144,6 +187,8 @@ export function requestRefusal(r: unknown): string | undefined {
         r.name.length <= 64
         ? undefined
         : "an event's name: lower-case words joined by dashes";
+    case "bridge":
+      return bridgeNameRefusal(r.name) ?? bridgeCallRefusal(r.call);
     default:
       return `no request ${JSON.stringify(r.op)}`;
   }

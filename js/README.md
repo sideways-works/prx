@@ -154,6 +154,17 @@ if (await host.confirm("Discard your changes?")) discard();
 host.emit("dirty", true); // also height, shows and title
 ```
 
+A host may offer named bridges, calls of its own beyond the plugin's
+routes. Its handshake declares their names; a call of one it doesn't
+offer rejects with code `"unoffered"` and never reaches the host:
+
+```ts
+if ((await host.bridges()).includes("notes")) {
+  const note = await host.bridge("notes").call("read", { id: "welcome" });
+}
+await host.bridge("search").call("query", { text: "a" }).catch((e) => e.code); // "unoffered"
+```
+
 `frameWorker(url)` starts a worker from one of the bundle's scripts: a
 sandboxed frame's origin is opaque, and the browser refuses a worker
 started from an address there.
@@ -174,6 +185,9 @@ const served = serve(
     toast: (message, tone) => toasts.show(message, tone),
     confirm: (message, signal) => dialogs.confirm(message, signal),
     emit: (name, value) => name === "height" && (frame.style.height = `${value}px`),
+    // named bridges: your own calls, each checked against what the plugin
+    // was granted and what the viewer may do, on every call
+    bridges: { notes: (op, args, signal) => notesAPI(plugin, op, args, signal) },
   },
   context,
   { frame, origin: "null" }, // a sandboxed frame's messages come from origin "null"
@@ -209,9 +223,10 @@ The frame says hello to the origin its address names (`prx-host`); the
 host answers only its own frame's window, from the origin it expects, with
 a new port. Both sides check every request: a route relative to the
 plugin's own, an address that is an app path or http(s), an emitted value
-of the right kind. A host that trusts a plugin mounts its UI in the page
-and gives it the same API with `direct(handlers, context)` and
-`attach(element, host)`; `connect(element)` finds it.
+of the right kind, a bridge's call of a bridge the host offers. A host
+that trusts a plugin mounts its UI in the page and gives it the same API
+with `direct(handlers, context)` and `attach(element, host)`;
+`connect(element)` finds it.
 
 ## Develop
 

@@ -5,6 +5,7 @@
 import { type Handlers, Session } from "./host.js";
 import {
   BridgeError,
+  bridgesRefusal,
   type Context,
   contextRefusal,
   type Down,
@@ -29,6 +30,16 @@ export type CallOptions = {
   // deadline is how long the request may take, in milliseconds
   deadline?: number;
 };
+
+// Bridge is one of the host's named bridges: its calls are the host's
+// own, which the host checks on every call.
+export interface Bridge {
+  readonly name: string;
+  // call makes the bridge's call op with args. It rejects with code
+  // "unoffered" when the host doesn't offer the bridge, and "refused"
+  // when the host refuses the call.
+  call<T = unknown>(op: string, args?: unknown, opts?: CallOptions): Promise<T>;
+}
 
 // Host is what a plugin's UI asks of the page that mounted it.
 export interface Host {
@@ -58,6 +69,13 @@ export interface Host {
   event(name: string, value?: unknown, opts?: CallOptions): Promise<void>;
   // emit tells the host without waiting: height, shows, dirty or title
   emit<K extends keyof Emits>(name: K, value: Emits[K]): void;
+  // bridge is the host's bridge of that name, offered or not: a call of
+  // one the host doesn't offer rejects with code "unoffered" and never
+  // reaches the host
+  bridge(name: string): Bridge;
+  // bridges names the bridges the host offers, as its handshake declared
+  // them: none for a host that declares none
+  bridges(): Promise<string[]>;
   close(): void;
 }
 
@@ -83,17 +101,36 @@ class Client implements Host {
   >();
   private readonly listeners = new Set<(c: Context) => void>();
   private failed?: BridgeError;
+  // offered are the bridges the host's handshake declared, once it did
+  private offered?: ReadonlySet<string>;
+  private readonly ready: Promise<void>;
+  private settle: () => void = () => {};
 
-  constructor(readonly mode: "bridged" | "direct") {}
+  constructor(readonly mode: "bridged" | "direct") {
+    this.ready = new Promise((resolve) => {
+      this.settle = resolve;
+    });
+  }
 
-  connected(link: Link): void {
+  // connected sends what waited over link, but a call of a bridge the
+  // host doesn't offer, which it rejects.
+  connected(link: Link, offered: readonly string[]): void {
     this.link = link;
-    for (const m of this.queue.splice(0)) link.send(m);
+    this.offered = new Set(offered);
+    for (const m of this.queue.splice(0)) {
+      if (m.t === "req" && m.req.op === "bridge" && !this.offered.has(m.req.name)) {
+        this.pending.get(m.id)?.reject(unoffered(m.req.name));
+        continue;
+      }
+      link.send(m);
+    }
+    this.settle();
   }
 
   // fail rejects what waits and refuses what follows.
   fail(e: BridgeError): void {
     this.failed ??= e;
+    this.settle();
     this.queue = [];
     for (const p of [...this.pending.values()]) p.reject(e);
     for (const s of this.subs.values()) s.onError?.(e);
@@ -138,6 +175,8 @@ class Client implements Host {
     if (why) return Promise.reject(new BridgeError("refused", why));
     if (opts.signal?.aborted)
       return Promise.reject(new BridgeError("canceled", "the request was canceled"));
+    if (req.op === "bridge" && this.offered && !this.offered.has(req.name))
+      return Promise.reject(unoffered(req.name));
     const id = this.next++;
     const deadline = Math.min(Math.max(0, opts.deadline ?? defaultDeadline), maxDeadline);
     return new Promise<T>((resolve, reject) => {
@@ -226,12 +265,29 @@ class Client implements Host {
     this.send({ t: "emit", name, value } as Up);
   }
 
+  bridge(name: string): Bridge {
+    return {
+      name,
+      call: <T>(op: string, args?: unknown, opts?: CallOptions) =>
+        this.request<T>({ op: "bridge", name, call: op, args }, opts),
+    };
+  }
+
+  async bridges(): Promise<string[]> {
+    await this.ready;
+    if (this.failed) throw this.failed;
+    return [...(this.offered ?? [])];
+  }
+
   close(): void {
     this.fail(new BridgeError("closed", "the bridge is closed"));
     this.listeners.clear();
     this.link?.close();
   }
 }
+
+const unoffered = (name: string) =>
+  new BridgeError("unoffered", `the host offers no bridge ${JSON.stringify(name)}`);
 
 // Direct is a trusted UI's host in the page, and how the page updates it.
 export type Direct = {
@@ -248,25 +304,28 @@ export function direct(handlers: Handlers, context: Context): Direct {
   const client = new Client("direct");
   const deliver = (m: Down) => queueMicrotask(() => client.receive(structuredClone(m)));
   session.onContext((value) => deliver({ t: "context", value }));
-  client.connected({
-    send: (raw) => {
-      const m = structuredClone(raw);
-      switch (m.t) {
-        case "req":
-          void session
-            .request(m.id, m.req, m.deadline, (data) => deliver({ t: "push", id: m.id, data }))
-            .then((a) => deliver({ t: "res", id: m.id, ...a } as Down));
-          return;
-        case "cancel":
-        case "unsub":
-          session.cancel(m.id);
-          return;
-        case "emit":
-          session.emit(m.name, m.value);
-      }
+  client.connected(
+    {
+      send: (raw) => {
+        const m = structuredClone(raw);
+        switch (m.t) {
+          case "req":
+            void session
+              .request(m.id, m.req, m.deadline, (data) => deliver({ t: "push", id: m.id, data }))
+              .then((a) => deliver({ t: "res", id: m.id, ...a } as Down));
+            return;
+          case "cancel":
+          case "unsub":
+            session.cancel(m.id);
+            return;
+          case "emit":
+            session.emit(m.name, m.value);
+        }
+      },
+      close: () => session.close(),
     },
-    close: () => session.close(),
-  });
+    session.offered(),
+  );
   return {
     host: client,
     update: (next) => session.update(next),
@@ -338,7 +397,12 @@ export function connect(from?: Element, opts: ConnectOptions = {}): Host {
     clearInterval(again);
     clearTimeout(giveUp);
     port.onmessage = (m) => client.receive(m.data as Down);
-    client.connected({ send: (m) => port.postMessage(m), close: () => port.close() });
+    // an older host's welcome names no bridges: it offers none
+    const bridges: unknown = e.data.bridges ?? [];
+    client.connected(
+      { send: (m) => port.postMessage(m), close: () => port.close() },
+      bridgesRefusal(bridges) ? [] : (bridges as string[]),
+    );
   };
   win.addEventListener("message", onMessage);
   // the host may start listening after the frame loads: say hello until

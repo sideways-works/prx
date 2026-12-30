@@ -164,6 +164,7 @@ func Run(t *testing.T, h Host) {
 	t.Run("the UI origin serves files alone", func(t *testing.T) { originServesFiles(h)(t) })
 	t.Run("a plugin's tools are checked around each call", operations(h))
 	t.Run("a plugin's own call gets every round's answers", func(t *testing.T) { rounds(h)(t) })
+	t.Run("a plugin's own UI reaches the host's bridges, checked on every call", bridges(h))
 }
 
 // skip skips a check the host can't answer for want of an optional part.
