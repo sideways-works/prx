@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // A host's named bridges are calls of its own that a plugin's own UI makes
@@ -48,7 +49,7 @@ const maxBridgeWord = 64
 // words joined by dashes, at most 64 characters.
 func CheckBridgeName(name string) error {
 	if len(name) > maxBridgeWord || !bridgeNameRE.MatchString(name) {
-		return fmt.Errorf("%w %q: lower-case words joined by dashes, at most %d characters", ErrBridge, name, maxBridgeWord)
+		return fmt.Errorf("%w: name %q: lower-case words joined by dashes, at most %d characters", ErrBridge, name, maxBridgeWord)
 	}
 
 	return nil
@@ -65,8 +66,13 @@ func CheckBridgeCall(op string) error {
 	return nil
 }
 
+// ReservedBridgePrefix starts the names prx keeps for bridges no host
+// offers, such as the conformance kit's.
+const ReservedBridgePrefix = "prx-"
+
 // CheckBridges says why names can't be the bridges a host offers one UI,
-// or nil: at most [MaxBridges], each a bridge's name and named once.
+// or nil: at most [MaxBridges], each a bridge's name, named once and
+// outside [ReservedBridgePrefix].
 func CheckBridges(names []string) error {
 	if len(names) > MaxBridges {
 		return fmt.Errorf("%w: a host offers one UI at most %d bridges", ErrBridge, MaxBridges)
@@ -79,8 +85,12 @@ func CheckBridges(names []string) error {
 			return err
 		}
 
+		if strings.HasPrefix(n, ReservedBridgePrefix) {
+			return fmt.Errorf("%w: name %q: prx keeps the prefix %s", ErrBridge, n, ReservedBridgePrefix)
+		}
+
 		if seen[n] {
-			return fmt.Errorf("%w %q: offered twice", ErrBridge, n)
+			return fmt.Errorf("%w: name %q: offered twice", ErrBridge, n)
 		}
 
 		seen[n] = true

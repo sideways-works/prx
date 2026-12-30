@@ -203,12 +203,14 @@ so, when the host doesn't answer it:
   framed where it doesn't;
 - `hosttest.Bridges`, for a host that offers named bridges to a plugin's
   own UI: the bridges it offers check (`prx.CheckBridges`); a call the
-  host names (`Bridges.Probe`) is answered for the writer and refused as
-  `refused` for the reader, turn after turn, so the viewer is checked on
-  every call; a call of a bridge it doesn't offer
-  (`hosttest.UnofferedBridge`) is `unoffered`; and a call the host names
-  that needs what the plugin wasn't granted (`Bridges.Ungranted`) is
-  refused for every viewer;
+  host names (`Bridges.Probe`) is answered for the writer; a call of a
+  bridge it doesn't offer (`hosttest.UnofferedBridge`) is `unoffered`; a
+  call the writer may make and the reader may not (`Bridges.Forbidden`,
+  when the host has one) is answered and refused as `refused`, writer and
+  reader in turn, twice, so a host that decides once for a call fails;
+  and a call that needs what the plugin wasn't granted
+  (`Bridges.Ungranted`, when the host has one) is refused for every
+  viewer;
 - `hosttest.Operations`, for a host that offers a plugin's tools: the
   tools plugin's reading tool (`hosttest.ReadTool`) and writing tool
   (`hosttest.WriteTool`), at `instance`, through the host's API. A tool

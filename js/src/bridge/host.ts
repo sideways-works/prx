@@ -195,11 +195,14 @@ export class Session {
         return undefined;
       case "bridge": {
         const b = this.bridges.get(req.name);
-        if (!b)
+        if (!b) {
+          // prx's own client never sends one: the UI went round it
+          h.refused?.(`a call of bridge ${JSON.stringify(req.name)}, which the host doesn't offer`);
           throw new BridgeError(
             "unoffered",
             `the host offers no bridge ${JSON.stringify(req.name)}`,
           );
+        }
         return b(req.call, req.args, signal);
       }
     }

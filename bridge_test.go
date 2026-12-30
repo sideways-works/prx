@@ -54,6 +54,7 @@ func TestCheckBridges(t *testing.T) {
 	for what, names := range map[string][]string{
 		"twice":    {"notes", "notes"},
 		"a name":   {"Notes"},
+		"prx's":    {"prx-notes"},
 		"too many": many,
 	} {
 		if err := prx.CheckBridges(names); !errors.Is(err, prx.ErrBridge) {

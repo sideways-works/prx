@@ -18,12 +18,14 @@ version line.
   in the frame as a `BridgeError` with the new code `unoffered`, and is
   never sent; one asked before the handshake waits for it. The host
   answers one that comes over the port all the same `unoffered`, before
-  any handler runs, and the handler's own refusal reaches the UI as
+  any handler runs, and tells `refused` (the host's log), since prx's own
+  client never sends one. The handler's own refusal reaches the UI as
   `refused` with its words.
 - A bridge's name is lower-case words joined by dashes, a call's
   lower-case words joined by dots, dashes or underscores, each at most 64
-  characters, and a host offers one UI at most 32 bridges, checked on
-  both sides: `bridgeNameRefusal`, `bridgeCallRefusal` and
+  characters, and a host offers one UI at most 32 bridges, none starting
+  `prx-` (`prx.ReservedBridgePrefix`, kept for names no host offers),
+  checked on both sides: `bridgeNameRefusal`, `bridgeCallRefusal` and
   `bridgesRefusal` in `@sideways-works/prx/bridge`, `prx.CheckBridgeName`,
   `prx.CheckBridgeCall` and `prx.CheckBridges` in Go, with the codes as
   `prx.BridgeCode` (`BridgeRefused`, `BridgeUnoffered`, `BridgeFailed`)
@@ -36,12 +38,23 @@ version line.
   viewer may make it; a bridge never widens what the plugin declared or
   was granted, and never hands the UI a credential. prx names no bridge.
 - hosttest: a new optional part, `Bridges` (`Offered`, `Probe`,
-  `Ungranted`, `Bridge`, with `BridgeCall`, `Bridged` and
-  `UnofferedBridge`). The kit checks the bridges offered, a call the host
-  names answered for the writer and refused for the reader turn after
-  turn, a call of a bridge not offered `unoffered`, and a call beyond what
-  the plugin was granted refused for every viewer. A host that doesn't
-  answer it has the checks skipped, saying so.
+  `Forbidden`, `Ungranted`, `Bridge`, with `BridgeCall`, `Bridged` and
+  `UnofferedBridge`). The kit checks the bridges offered and a call the
+  host names (`Probe`) answered for the writer, a call of a bridge not
+  offered `unoffered`, a call the writer may make and the reader may not
+  (`Forbidden`) answered and refused, writer and reader in turn, twice,
+  and a call beyond what the plugin was granted (`Ungranted`) refused for
+  every viewer. `Forbidden` and `Ungranted` answer ok false for a host
+  without such a call, and their checks are skipped, saying so; a host
+  that doesn't answer `Bridges` has every check skipped.
+- Fixed: a request asked before the handshake whose deadline passed, or
+  that was canceled, before the host answered the hello was still sent
+  once the port opened, so the host ran a call the UI was told had
+  failed. It now never goes, nor does its cancel. This held for `call`
+  since v0.3.0, and for every other request.
+- A browser test frames a UI sandboxed on another origin that calls an
+  offered bridge, an unoffered one (never reaching the host) and a refused
+  call, in Chromium, Firefox and WebKit.
 - The reference plugin's bundle carries the new bridge (`ui/bridge.js`,
   rebuilt by `npm run reference`), so its digest changes, and so does
   the editor example's, whose manifest lists the files it now builds.

@@ -127,6 +127,7 @@ function bridgesRefusal(names) {
   for (const n of names) {
     const why = bridgeNameRefusal(n);
     if (why) return why;
+    if (n.startsWith("prx-")) return `bridge ${JSON.stringify(n)}: prx keeps the prefix prx-`;
   }
   return new Set(names).size === names.length ? void 0 : "the bridges offered: each named once";
 }
@@ -254,12 +255,16 @@ var Client = class {
   ready;
   settle = () => {
   };
-  // connected sends what waited over link, but a call of a bridge the
-  // host doesn't offer, which it rejects.
+  // connected sends what waited over link, but a request its caller gave
+  // up on before the handshake (its deadline passed, or it was canceled),
+  // with its cancel, which never goes, and a call of a bridge the host
+  // doesn't offer, which it rejects.
   connected(link, offered) {
     this.link = link;
     this.offered = new Set(offered);
     for (const m of this.queue.splice(0)) {
+      if (m.t === "req" && m.req.op !== "subscribe" && !this.pending.has(m.id)) continue;
+      if (m.t === "cancel" && !this.pending.has(m.id)) continue;
       if (m.t === "req" && m.req.op === "bridge" && !this.offered.has(m.req.name)) {
         this.pending.get(m.id)?.reject(unoffered(m.req.name));
         continue;

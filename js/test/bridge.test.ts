@@ -481,6 +481,7 @@ describe("named bridges", () => {
     expect(bridgesRefusal(["notes", "search-index"])).toBeUndefined();
     expect(bridgesRefusal(["Notes"])).toBeDefined();
     expect(bridgesRefusal(["notes", "notes"])).toBeDefined();
+    expect(bridgesRefusal(["prx-notes"])).toBeDefined();
     expect(bridgesRefusal("notes")).toBeDefined();
     expect(bridgesRefusal(Array.from({ length: 33 }, (_, i) => `b${i}`))).toBeDefined();
     const { h } = handlers({ bridges: { "Not A Name": notes().b } });
@@ -578,7 +579,7 @@ describe("named bridges", () => {
   it("refuses an unoffered bridge's call that comes over the port as unoffered", async () => {
     const { parent, child, iframe } = frame();
     const n = notes();
-    const { h } = handlers({ bridges: { notes: n.b } });
+    const { h, seen } = handlers({ bridges: { notes: n.b } });
     const served = serve(h, context, {
       frame: iframe,
       origin: "null",
@@ -602,26 +603,65 @@ describe("named bridges", () => {
       deadline: 1000,
       req: { op: "bridge", name: "search", call: "read" },
     });
+    // a name that passes the checks and names an object's own property is
+    // still no bridge; one that fails them is refused
     port.postMessage({
       t: "req",
       id: 2,
       deadline: 1000,
-      req: { op: "bridge", name: "toString", call: "read" },
+      req: { op: "bridge", name: "constructor", call: "read" },
     });
     port.postMessage({
       t: "req",
       id: 3,
       deadline: 1000,
+      req: { op: "bridge", name: "__proto__", call: "read" },
+    });
+    port.postMessage({
+      t: "req",
+      id: 4,
+      deadline: 1000,
       req: { op: "bridge", name: "notes", call: "../x" },
     });
-    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    await vi.waitFor(() => expect(answers).toHaveLength(4));
     expect(answers).toMatchObject([
       { t: "res", id: 1, ok: false, code: "unoffered" },
-      { t: "res", id: 2, ok: false, code: "refused" },
+      { t: "res", id: 2, ok: false, code: "unoffered" },
       { t: "res", id: 3, ok: false, code: "refused" },
+      { t: "res", id: 4, ok: false, code: "refused" },
     ]);
     expect(n.seen).toEqual([]);
+    expect(seen.refused.filter((w) => w.includes("which the host doesn't offer"))).toHaveLength(2);
     port.close();
+    served.close();
+  });
+
+  it("never sends a request its caller gave up on before the handshake", async () => {
+    const { parent, child, iframe } = frame();
+    const n = notes();
+    const { h, seen } = handlers({ bridges: { notes: n.b } });
+    const host = connect(undefined, { window: child as unknown as Window });
+    const gone = new AbortController();
+    const asked = [
+      host.bridge("notes").call("read", { id: "late" }, { deadline: 0 }),
+      host.call("files/read", { path: "late" }, { deadline: 0 }),
+      host.bridge("notes").call("read", { id: "canceled" }, { signal: gone.signal }),
+      host.call("files/read", { path: "canceled" }, { signal: gone.signal }),
+    ].map((p) => p.catch((e: BridgeError) => e.code));
+    gone.abort();
+    expect(await Promise.all(asked)).toEqual(["deadline", "deadline", "canceled", "canceled"]);
+    // the host starts listening only now: what waited would reach it
+    const served = serve(h, context, {
+      frame: iframe,
+      origin: "null",
+      window: parent as unknown as Window,
+    });
+    expect(await host.bridge("notes").call("read", { id: "now" })).toEqual({
+      op: "read",
+      args: { id: "now" },
+    });
+    expect(n.seen).toEqual([{ op: "read", args: { id: "now" } }]);
+    expect(seen.calls).toEqual([]);
     served.close();
   });
 });

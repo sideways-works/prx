@@ -140,13 +140,15 @@ export function bridgeCallRefusal(op: unknown): string | undefined {
 }
 
 // bridgesRefusal says what is wrong with the bridges a host offers: at
-// most maxBridges names, each a bridge's and named once.
+// most maxBridges names, each a bridge's, named once and outside prx's
+// own prefix, "prx-", which prx keeps for names no host offers.
 export function bridgesRefusal(names: unknown): string | undefined {
   if (!Array.isArray(names) || names.length > maxBridges)
     return `the bridges offered: a list of at most ${maxBridges} names`;
   for (const n of names) {
     const why = bridgeNameRefusal(n);
     if (why) return why;
+    if (n.startsWith("prx-")) return `bridge ${JSON.stringify(n)}: prx keeps the prefix prx-`;
   }
   return new Set(names).size === names.length ? undefined : "the bridges offered: each named once";
 }

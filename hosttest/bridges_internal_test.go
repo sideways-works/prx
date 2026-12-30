@@ -24,14 +24,34 @@ type bridgeHost struct {
 // notesNeeds is the access each of notes' calls needs.
 var notesNeeds = map[string]string{"read": Read, "write": Write, "purge": "conformance:purge"} //nolint:gochecknoglobals // a table to read
 
-func (*bridgeHost) Offered(testing.TB) []string { return []string{"notes"} }
+func (h *bridgeHost) Offered(testing.TB) []string {
+	if h.lax == "names" {
+		return []string{"notes", "notes"}
+	}
 
-func (*bridgeHost) Probe(testing.TB) BridgeCall {
-	return BridgeCall{Bridge: "notes", Op: "write", Args: json.RawMessage(`{"id":"a"}`)}
+	return []string{"notes"}
+}
+
+// bridgeOf is the bridge the host names in a call, or one it doesn't
+// offer when lax names that call.
+func (h *bridgeHost) bridgeOf(call string) string {
+	if h.lax == call {
+		return "search"
+	}
+
+	return "notes"
+}
+
+func (h *bridgeHost) Probe(testing.TB) BridgeCall {
+	return BridgeCall{Bridge: h.bridgeOf("probe"), Op: "read", Args: json.RawMessage(`{"id":"a"}`)}
+}
+
+func (h *bridgeHost) Forbidden(testing.TB) (BridgeCall, bool) {
+	return BridgeCall{Bridge: h.bridgeOf("forbidden"), Op: "write", Args: json.RawMessage(`{"id":"a"}`)}, h.lax != "open"
 }
 
 func (h *bridgeHost) Ungranted(testing.TB) (BridgeCall, bool) {
-	return BridgeCall{Bridge: "notes", Op: "purge"}, h.lax != "unnamed"
+	return BridgeCall{Bridge: h.bridgeOf("ungranted"), Op: "purge"}, h.lax != "unnamed"
 }
 
 func (h *bridgeHost) Bridge(_ testing.TB, as Viewer, c BridgeCall) Bridged {
@@ -81,6 +101,10 @@ func TestTheBridgeChecksFailALaxHost(t *testing.T) {
 		"caller":    {check: bridgeCaller, says: "who may not make it"},
 		"once":      {check: bridgeCaller, says: "turn"},
 		"widen":     {check: bridgeUngranted, says: "wasn't granted"},
+		"names":     {check: bridgeOffered, says: "offered twice"},
+		"probe":     {check: bridgeOffered, says: "the probe calls the bridge"},
+		"forbidden": {check: bridgeCaller, says: "the forbidden call calls the bridge"},
+		"ungranted": {check: bridgeUngranted, says: "the ungranted call calls the bridge"},
 	} {
 		failed, said := failure(c.check(&bridgeHost{lax: lax}))
 		if !failed || !strings.Contains(said, c.says) {
@@ -105,4 +129,19 @@ func TestTheBridgeChecksSkipAHostWithoutBridges(t *testing.T) {
 		bridgeUngranted(&bridgeHost{lax: "unnamed"})(t)
 		t.Error("the ungranted check ran for a host that names no ungranted call")
 	})
+
+	t.Run("caller skipped", func(t *testing.T) {
+		bridgeCaller(&bridgeHost{lax: "open"})(t)
+		t.Error("the caller check ran for a host that names no forbidden call")
+	})
+}
+
+// A host whose every bridge call is open to every viewer still has the
+// bridges it offers, and an unoffered bridge's call, checked.
+func TestTheBridgeChecksPassAHostWithOpenBridges(t *testing.T) {
+	for _, check := range []func(Bridges) func(testing.TB){bridgeOffered, bridgeUnoffered} {
+		if failed, said := failure(check(&bridgeHost{lax: "open"})); failed {
+			t.Errorf("a host with open bridges fails: %s", said)
+		}
+	}
 }
