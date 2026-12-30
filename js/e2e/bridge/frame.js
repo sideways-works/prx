@@ -11,7 +11,29 @@ host.onContext((c) => {
   report(host);
 });
 
-try {
+// the named bridges' run, when the host's page asks for it
+async function bridges() {
+  out.offered = await host.bridges();
+  out.read = (await host.bridge("notes").call("read", { id: "a" })).id;
+  out.unoffered = await host
+    .bridge("search")
+    .call("read")
+    .then(
+      () => "sent",
+      (e) => e.code,
+    );
+  out.write = await host
+    .bridge("notes")
+    .call("write", { id: "a" })
+    .then(
+      () => "sent",
+      (e) => e.code,
+    );
+  out.done = true;
+}
+
+// the bridge's run: the context, the routes, the checks and a worker
+async function routes() {
   const c = await host.context();
   out.origin = self.origin;
   out.props = c.props.path;
@@ -41,6 +63,10 @@ try {
   });
   host.emit("height", 321);
   out.done = true;
+}
+
+try {
+  await (location.search.includes("bridges") ? bridges() : routes());
 } catch (e) {
   out.error = `${e.code ?? ""} ${e.message}`;
 }

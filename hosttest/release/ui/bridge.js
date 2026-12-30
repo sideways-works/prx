@@ -95,6 +95,7 @@ var BridgeError = class extends Error {
 var hello = "prx-bridge-hello";
 var welcome = "prx-bridge-welcome";
 var version = 1;
+var maxBridges = 32;
 var maxDeadline = 10 * 6e4;
 var defaultDeadline = 3e4;
 var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -113,6 +114,22 @@ function routeRefusal(route) {
   if (query.length > 0 && !/^[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*$/.test(query))
     return `route ${JSON.stringify(route)}: its query`;
   return void 0;
+}
+function bridgeNameRefusal(name) {
+  return typeof name === "string" && name.length <= 64 && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) ? void 0 : `bridge ${JSON.stringify(name)}: lower-case words joined by dashes, at most 64 characters`;
+}
+function bridgeCallRefusal(op) {
+  return typeof op === "string" && op.length <= 64 && /^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/.test(op) ? void 0 : `call ${JSON.stringify(op)}: lower-case words joined by dots, dashes or underscores, at most 64 characters`;
+}
+function bridgesRefusal(names) {
+  if (!Array.isArray(names) || names.length > maxBridges)
+    return `the bridges offered: a list of at most ${maxBridges} names`;
+  for (const n of names) {
+    const why = bridgeNameRefusal(n);
+    if (why) return why;
+    if (n.startsWith("prx-")) return `bridge ${JSON.stringify(n)}: prx keeps the prefix prx-`;
+  }
+  return new Set(names).size === names.length ? void 0 : "the bridges offered: each named once";
 }
 function hrefRefusal(href) {
   if (typeof href !== "string" || href.length > 2048) return "an address";
@@ -139,6 +156,8 @@ function requestRefusal(r) {
       return words(r.message, 500) ? void 0 : "a question's words";
     case "event":
       return typeof r.name === "string" && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(r.name) && r.name.length <= 64 ? void 0 : "an event's name: lower-case words joined by dashes";
+    case "bridge":
+      return bridgeNameRefusal(r.name) ?? bridgeCallRefusal(r.call);
     default:
       return `no request ${JSON.stringify(r.op)}`;
   }
@@ -219,6 +238,9 @@ async function mountElement(host, root = document.body) {
 var Client = class {
   constructor(mode) {
     this.mode = mode;
+    this.ready = new Promise((resolve) => {
+      this.settle = resolve;
+    });
   }
   mode;
   link;
@@ -228,13 +250,33 @@ var Client = class {
   subs = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   failed;
-  connected(link) {
+  // offered are the bridges the host's handshake declared, once it did
+  offered;
+  ready;
+  settle = () => {
+  };
+  // connected sends what waited over link, but a request its caller gave
+  // up on before the handshake (its deadline passed, or it was canceled),
+  // with its cancel, which never goes, and a call of a bridge the host
+  // doesn't offer, which it rejects.
+  connected(link, offered) {
     this.link = link;
-    for (const m of this.queue.splice(0)) link.send(m);
+    this.offered = new Set(offered);
+    for (const m of this.queue.splice(0)) {
+      if (m.t === "req" && m.req.op !== "subscribe" && !this.pending.has(m.id)) continue;
+      if (m.t === "cancel" && !this.pending.has(m.id)) continue;
+      if (m.t === "req" && m.req.op === "bridge" && !this.offered.has(m.req.name)) {
+        this.pending.get(m.id)?.reject(unoffered(m.req.name));
+        continue;
+      }
+      link.send(m);
+    }
+    this.settle();
   }
   // fail rejects what waits and refuses what follows.
   fail(e) {
     this.failed ??= e;
+    this.settle();
     this.queue = [];
     for (const p of [...this.pending.values()]) p.reject(e);
     for (const s of this.subs.values()) s.onError?.(e);
@@ -276,6 +318,8 @@ var Client = class {
     if (why) return Promise.reject(new BridgeError("refused", why));
     if (opts.signal?.aborted)
       return Promise.reject(new BridgeError("canceled", "the request was canceled"));
+    if (req.op === "bridge" && this.offered && !this.offered.has(req.name))
+      return Promise.reject(unoffered(req.name));
     const id = this.next++;
     const deadline = Math.min(Math.max(0, opts.deadline ?? defaultDeadline), maxDeadline);
     return new Promise((resolve, reject) => {
@@ -351,12 +395,24 @@ var Client = class {
     if (why) throw new BridgeError("refused", why);
     this.send({ t: "emit", name, value });
   }
+  bridge(name) {
+    return {
+      name,
+      call: (op, args, opts) => this.request({ op: "bridge", name, call: op, args }, opts)
+    };
+  }
+  async bridges() {
+    await this.ready;
+    if (this.failed) throw this.failed;
+    return [...this.offered ?? []];
+  }
   close() {
     this.fail(new BridgeError("closed", "the bridge is closed"));
     this.listeners.clear();
     this.link?.close();
   }
 };
+var unoffered = (name) => new BridgeError("unoffered", `the host offers no bridge ${JSON.stringify(name)}`);
 var attached = /* @__PURE__ */ new WeakMap();
 var framed;
 function hostOrigin(win, given) {
@@ -393,7 +449,11 @@ function connect(from, opts = {}) {
     clearInterval(again);
     clearTimeout(giveUp);
     port.onmessage = (m) => client.receive(m.data);
-    client.connected({ send: (m) => port.postMessage(m), close: () => port.close() });
+    const bridges = e.data.bridges ?? [];
+    client.connected(
+      { send: (m) => port.postMessage(m), close: () => port.close() },
+      bridgesRefusal(bridges) ? [] : bridges
+    );
   };
   win.addEventListener("message", onMessage);
   const again = setInterval(say, 250);

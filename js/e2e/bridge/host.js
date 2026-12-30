@@ -1,10 +1,10 @@
 // The host's page: it frames the plugin's UI on the UI's origin, sandboxed,
 // and answers it through the bridge, recording what reaches it.
-import { serve } from "/dist/bridge/index.js";
+import { BridgeError, serve } from "/dist/bridge/index.js";
 
 const params = new URLSearchParams(location.search);
 const ui = params.get("ui");
-const seen = { calls: [], navigated: [], emits: [], refused: [], aborted: [] };
+const seen = { calls: [], navigated: [], emits: [], refused: [], aborted: [], bridged: [] };
 window.seen = seen;
 
 const frame = document.createElement("iframe");
@@ -43,6 +43,15 @@ window.served = serve(
     },
     refused: (why) => seen.refused.push(why),
     confirm: async () => true,
+    // notes is a named bridge: read is answered, write refused as a host
+    // refuses a call the viewer may not make
+    bridges: {
+      notes: async (op, args) => {
+        seen.bridged.push(op);
+        if (op === "write") throw new BridgeError("refused", "the viewer may not write notes");
+        return { op, id: args?.id };
+      },
+    },
   },
   context,
   { frame, origin: params.get("origin") ?? "null" },

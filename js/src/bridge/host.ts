@@ -5,6 +5,7 @@
 // every request is checked here, since the UI is the plugin's own code.
 import {
   BridgeError,
+  bridgesRefusal,
   type Code,
   type Context,
   contextRefusal,
@@ -21,6 +22,14 @@ import {
   version,
   welcome,
 } from "./wire.js";
+
+// BridgeHandler answers the calls of one named bridge: op is the call's
+// name and args what the UI sent with it. The host makes each call as
+// the viewer, checking on every call that the plugin was granted what
+// the call needs and that the viewer may make it, so a bridge never
+// reaches past what the plugin declared and was granted. A refusal
+// throws BridgeError with code "refused".
+export type BridgeHandler = (op: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 
 // Handlers are what the host does for a plugin's UI. Each gets a signal
 // that aborts when the UI cancels the request, its deadline passes or the
@@ -47,6 +56,10 @@ export type Handlers = {
   emit?<K extends keyof Emits>(name: K, value: Emits[K]): void;
   // refused hears what the bridge dropped and why, for the host's log
   refused?(why: string): void;
+  // bridges are the named bridges the host offers this UI, by name; the
+  // handshake declares their names, and a call of any other is
+  // "unoffered"
+  bridges?: Record<string, BridgeHandler>;
 };
 
 // Answer is one request's answer, as a port carries it.
@@ -63,15 +76,30 @@ export class Session {
   private context: Context;
   private readonly open = new Map<number, AbortController>();
   private readonly listeners = new Set<(c: Context) => void>();
+  // bridges are those offered when the session began: the handshake
+  // declared them, so the set never changes after
+  private readonly bridges: Map<string, BridgeHandler>;
   private closed = false;
 
   constructor(
     private readonly handlers: Handlers,
     context: Context,
   ) {
-    const why = contextRefusal(context);
+    this.bridges = new Map(Object.entries(handlers.bridges ?? {}));
+    const why =
+      contextRefusal(context) ??
+      bridgesRefusal([...this.bridges.keys()]) ??
+      ([...this.bridges.values()].every((b) => typeof b === "function")
+        ? undefined
+        : "each bridge offered is a function");
     if (why) throw new BridgeError("refused", why);
     this.context = structuredClone(context);
+  }
+
+  // offered names the bridges the host offers, as the handshake declares
+  // them.
+  offered(): string[] {
+    return [...this.bridges.keys()];
   }
 
   // current is the context the UI sees now.
@@ -165,6 +193,18 @@ export class Session {
         if (!h.event) throw new BridgeError("refused", "the host takes no events");
         await h.event(req.name, req.value);
         return undefined;
+      case "bridge": {
+        const b = this.bridges.get(req.name);
+        if (!b) {
+          // prx's own client never sends one: the UI went round it
+          h.refused?.(`a call of bridge ${JSON.stringify(req.name)}, which the host doesn't offer`);
+          throw new BridgeError(
+            "unoffered",
+            `the host offers no bridge ${JSON.stringify(req.name)}`,
+          );
+        }
+        return b(req.call, req.args, signal);
+      }
     }
   }
 
@@ -281,7 +321,7 @@ export function serve(handlers: Handlers, context: Context, opts: ServeOptions):
     // an opaque origin is reached by "*" alone: the source was checked
     // above, and only that window gets the port
     source.postMessage(
-      { prx: welcome, v: version, nonce },
+      { prx: welcome, v: version, nonce, bridges: session.offered() },
       opts.origin === "null" ? "*" : opts.origin,
       [ch.port2],
     );

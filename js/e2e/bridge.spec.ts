@@ -10,6 +10,7 @@ type Seen = {
   emits: [string, unknown][];
   refused: string[];
   aborted: string[];
+  bridged: string[];
 };
 
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen: Seen }).seen);
@@ -73,4 +74,23 @@ test("a host that expects another origin answers nothing", async ({ page }) => {
   const s = await seen(page);
   expect(s.calls).toEqual([]);
   expect(s.refused.some((w) => w.includes("a hello from null"))).toBe(true);
+});
+
+test("the host's named bridges reach a sandboxed frame, offered, unoffered and refused", async ({
+  page,
+}) => {
+  await page.goto(
+    `${hostOrigin}/e2e/bridge/host.html?ui=${encodeURIComponent(uiOrigin)}&frame=bridges`,
+  );
+  await expect.poll(async () => (await report(page)).done, { timeout: 15_000 }).toBe(true);
+  expect(await report(page)).toMatchObject({
+    offered: ["notes"],
+    read: "a",
+    unoffered: "unoffered",
+    write: "refused",
+  });
+  const s = await seen(page);
+  // the unoffered call never reached the host
+  expect(s.bridged).toEqual(["read", "write"]);
+  expect(s.calls).toEqual([]);
 });

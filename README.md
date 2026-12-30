@@ -106,7 +106,10 @@ the details.
 4. **The browser.** It loads the plugin's WebAssembly build in a worker,
    provides `prxPush(pageID, json)` and `prxReady()`, and calls
    `prxPlugin.call(json)`. `@sideways-works/prx` does this, and draws
-   the page through an adapter of the host's look.
+   the page through an adapter of the host's look. A plugin's own UI
+   reaches the host through the bridge alone, and the host MAY offer it
+   named bridges of its own, declared in the bridge's handshake and
+   checked on every call.
 
 The host's data reaches plugins through a client package the host
 publishes. That package marks itself `//prx:server-only` so the linter
@@ -190,7 +193,7 @@ The checks are:
   element's undeclared prop, a tree over `prx.MaxTreeBytes`) isn't kept,
   and the page goes on.
 
-Seven checks need an optional part of the host, and are skipped, saying
+Eight checks need an optional part of the host, and are skipped, saying
 so, when the host doesn't answer it:
 
 - `hosttest.Approvals`: own code draws a placeholder naming the plugin
@@ -198,6 +201,16 @@ so, when the host doesn't answer it:
   naming the plugin, when the plugin is trusted; and a trusted module's
   element at a point mounts in the page where the host offers trust,
   framed where it doesn't;
+- `hosttest.Bridges`, for a host that offers named bridges to a plugin's
+  own UI: the bridges it offers check (`prx.CheckBridges`); a call the
+  host names (`Bridges.Probe`) is answered for the writer; a call of a
+  bridge it doesn't offer (`hosttest.UnofferedBridge`) is `unoffered`; a
+  call the writer may make and the reader may not (`Bridges.Forbidden`,
+  when the host has one) is answered and refused as `refused`, writer and
+  reader in turn, twice, so a host that decides once for a call fails;
+  and a call that needs what the plugin wasn't granted
+  (`Bridges.Ungranted`, when the host has one) is refused for every
+  viewer;
 - `hosttest.Operations`, for a host that offers a plugin's tools: the
   tools plugin's reading tool (`hosttest.ReadTool`) and writing tool
   (`hosttest.WriteTool`), at `instance`, through the host's API. A tool

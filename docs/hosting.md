@@ -723,7 +723,8 @@ its trust; and, for a refused event or write, which check refused it.
   - `navigate(href)` gets an address already checked: a path in the app
     or an http(s) address;
   - `subscribe`, `toast` and `confirm` are the host's own topics, toasts
-    and dialogs; `emit` hears `height`, `shows`, `dirty` and `title`.
+    and dialogs; `emit` hears `height`, `shows`, `dirty` and `title`;
+  - `bridges` are the host's named bridges (see "Named bridges").
 - The frame's address names the host's origin as `#prx-host=<origin>`.
   The frame takes answers from that origin alone, and the host MUST
   answer its own frame's window alone, from origin `"null"` when the frame
@@ -731,6 +732,50 @@ its trust; and, for a refused event or write, which check refused it.
 - The frame's policy MUST allow it no connection but its own UI origin
   (`connect-src`), which a host keeps as "The plugin's UI origin" says; it
   reaches the host through the bridge alone.
+
+## Named bridges
+
+A host MAY offer a plugin's own UI calls of its own beyond the plugin's
+routes, each set under a name: a named bridge. Offering none is
+conforming, and is what a host that names none does.
+
+- The host lists each bridge it offers in `serve`'s (and `direct`'s)
+  handlers, as `bridges: {<name>: (op, args, signal) => ...}`. A name is
+  lower-case words joined by dashes, at most 64 characters, and a host
+  offers one UI at most 32, none starting `prx-`, which prx keeps for
+  names no host offers (`prx.CheckBridgeName`, `prx.CheckBridges`).
+- The handshake declares them: the welcome carries `bridges`, the names
+  offered. The handshake's version stays 1, so a frame and a host of any
+  version still meet; a welcome without `bridges`, an older host's,
+  offers none.
+- The UI calls `host.bridge(name).call(op, args)`. A call of a bridge the
+  handshake didn't declare rejects in the frame with code `unoffered`
+  and is never sent; one that comes over the port all the same is
+  answered `unoffered` before any handler runs. `host.bridges()` names
+  those offered. A call's name (`op`) is lower-case words joined by dots,
+  dashes or underscores, at most 64 characters (`prx.CheckBridgeCall`);
+  `args` is the UI's own, which the host checks as it checks any input.
+- A bridge's call is the host's own, as a host call is, and the host
+  MUST treat it as it treats a request of the viewer's that names the
+  plugin:
+  - it MUST check, on every call, that the plugin was granted what the
+    call needs (the capabilities and accesses its describe declared and
+    an admin granted), and that the viewer may make it, in the host's own
+    request context;
+  - a bridge MUST NOT widen what the plugin declared or was granted: the
+    call does no more than both the plugin and the viewer may, whatever
+    the bridge's name or the handler's own rights;
+  - it MUST NOT hand the UI a token or any credential, as for `call`;
+  - a refusal is a `BridgeError` with code `refused` (`prx.BridgeRefused`)
+    and words the viewer can act on; a failure is `failed`. A handler
+    MUST throw `BridgeError` with words meant for the viewer and MUST NOT
+    let an internal error's message through: anything else it throws
+    reaches the UI, the plugin's own code, as `failed` with its message.
+- A host MAY offer every UI the same bridges, or fewer to an untrusted
+  plugin. Offering a bridge grants nothing: every call is checked as
+  above.
+- A host documents its bridges, their calls, what each takes and answers,
+  and what each needs, where it documents its host calls; prx names none.
 
 ## Page error codes
 
@@ -1060,15 +1105,22 @@ mounted at a file view's point; its README says what a host does for it.
 A host MUST run `hosttest.Run` in its own tests, in CI, against its real
 API, with the reference plugin installed as any plugin is, and, when it
 answers `Operations` or `Rounds`, the tools plugin beside it (below). The
-README lists the checks. A check that needs a method the host doesn't answer
-(an optional part of `hosttest`: `Again`, `Approvals`, `Operations`,
-`Pins`, `Rounds`, `Session`, `UIRequests`) is skipped, naming the MUST
-it covers and the method; a host that conforms answers them all,
-`Operations` where it offers operations. A host with more than one path
-that runs a plugin's own calls (over the socket and on the command line,
-or one per kind of call) runs `Rounds` through each of them. The host
-approves the reference plugin's own code and grants it no trust;
-`Approvals` looks at the unapproved and the trusted plugin on its own.
+README lists the checks. A check that needs a method the host doesn't
+answer (an optional part of `hosttest`: `Again`, `Approvals`, `Bridges`,
+`Operations`, `Pins`, `Rounds`, `Session`, `UIRequests`) is skipped,
+naming the MUST it covers and the method; a host that conforms answers
+them all, `Operations` where it offers operations and `Bridges` where it
+offers named bridges. A host whose bridges have a call that the writer may
+make and the reader may not answers `Bridges.Forbidden`, and one with a
+call that needs an access or capability beyond the two the kit grants
+answers `Bridges.Ungranted`. A host whose bridges need what the reference
+plugin doesn't describe answers `Bridges` for a plugin of its own for
+tests, installed as any plugin, with the reference plugin's own UI and the
+same two accesses, granted alike. A host with more than one path that runs
+a plugin's own calls (over the socket and on the command line, or one per
+kind of call) runs `Rounds` through each of them. The host approves the
+reference plugin's own code and grants it no trust; `Approvals` looks at
+the unapproved and the trusted plugin on its own.
 
 The reference plugin (`hosttest.Name`, of kind `extension`) has the
 pages, the elements and the UI of its own, and no tools. Its twin, the
@@ -1120,4 +1172,9 @@ review keep them:
   `Operations.Write`, and so asks no other body), a write and its record
   committing together, a validator's bound on its work, and what a
   call's audit record holds;
+- of named bridges: what each offers and what its calls need are the
+  host's own, so the kit makes the calls the host names (`Bridges.Probe`,
+  `Bridges.Forbidden`, `Bridges.Ungranted`), and prx's own tests check
+  the frame's side; a host that keeps a decision per viewer across a
+  grant's change is out of its reach;
 - what install and approval screens show.

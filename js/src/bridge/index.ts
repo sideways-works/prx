@@ -5,10 +5,18 @@ export {
   framedElements,
   mountElement,
 } from "./element.js";
-export { type Handlers, type Served, type ServeOptions, Session, serve } from "./host.js";
+export {
+  type BridgeHandler,
+  type Handlers,
+  type Served,
+  type ServeOptions,
+  Session,
+  serve,
+} from "./host.js";
 export { framePolicy, framePolicyFor } from "./policy.js";
 export {
   attach,
+  type Bridge,
   type CallOptions,
   type ConnectOptions,
   connect,
@@ -19,6 +27,9 @@ export {
 } from "./ui.js";
 export {
   BridgeError,
+  bridgeCallRefusal,
+  bridgeNameRefusal,
+  bridgesRefusal,
   type Code,
   type Context,
   type Emits,

@@ -3,6 +3,80 @@
 prx's three modules (`prx`, `prx/lint`, `prx/plugmanifest`) share one
 version line.
 
+## v0.6.0
+
+### Named bridges: a host's own calls for a plugin's own UI
+
+- New: a host may offer a plugin's own UI named bridges, calls of its own
+  beyond the plugin's routes. The host lists them in `serve`'s and
+  `direct`'s handlers (`bridges: {<name>: (op, args, signal) => ...}`,
+  each a `BridgeHandler`), and the bridge's handshake declares their
+  names: the welcome carries `bridges`.
+- The UI calls `host.bridge(name).call(op, args, opts)`, with the
+  deadline and cancelation of every request, and `host.bridges()` names
+  those offered. A call of a bridge the handshake didn't declare rejects
+  in the frame as a `BridgeError` with the new code `unoffered`, and is
+  never sent; one asked before the handshake waits for it. The host
+  answers one that comes over the port all the same `unoffered`, before
+  any handler runs, and tells `refused` (the host's log), since prx's own
+  client never sends one. The handler's own refusal reaches the UI as
+  `refused` with its words.
+- A bridge's name is lower-case words joined by dashes, a call's
+  lower-case words joined by dots, dashes or underscores, each at most 64
+  characters, and a host offers one UI at most 32 bridges, none starting
+  `prx-` (`prx.ReservedBridgePrefix`, kept for names no host offers),
+  checked on both sides: `bridgeNameRefusal`, `bridgeCallRefusal` and
+  `bridgesRefusal` in `@sideways-works/prx/bridge`, `prx.CheckBridgeName`,
+  `prx.CheckBridgeCall` and `prx.CheckBridges` in Go, with the codes as
+  `prx.BridgeCode` (`BridgeRefused`, `BridgeUnoffered`, `BridgeFailed`)
+  and `prx.MaxBridges`.
+- The handshake's version stays 1: a welcome without `bridges`, an older
+  host's, offers none, and an older UI reads past them. A frame and a host
+  of any version still meet.
+- docs/hosting.md's "Named bridges" is the contract: the host checks, on
+  every call, that the plugin was granted what the call needs and that the
+  viewer may make it; a bridge never widens what the plugin declared or
+  was granted, and never hands the UI a credential. prx names no bridge.
+- hosttest: a new optional part, `Bridges` (`Offered`, `Probe`,
+  `Forbidden`, `Ungranted`, `Bridge`, with `BridgeCall`, `Bridged` and
+  `UnofferedBridge`). The kit checks the bridges offered and a call the
+  host names (`Probe`) answered for the writer, a call of a bridge not
+  offered `unoffered`, a call the writer may make and the reader may not
+  (`Forbidden`) answered and refused, writer and reader in turn, twice,
+  and a call beyond what the plugin was granted (`Ungranted`) refused for
+  every viewer. `Forbidden` and `Ungranted` answer ok false for a host
+  without such a call, and their checks are skipped, saying so; a host
+  that doesn't answer `Bridges` has every check skipped.
+- Fixed: a request asked before the handshake whose deadline passed, or
+  that was canceled, before the host answered the hello was still sent
+  once the port opened, so the host ran a call the UI was told had
+  failed. It now never goes, nor does its cancel. This held for `call`
+  since v0.3.0, and for every other request.
+- A browser test frames a UI sandboxed on another origin that calls an
+  offered bridge, an unoffered one (never reaching the host) and a refused
+  call, in Chromium, Firefox and WebKit.
+- The reference plugin's bundle carries the new bridge (`ui/bridge.js`,
+  rebuilt by `npm run reference`), so its digest changes, and so does
+  the editor example's, whose manifest lists the files it now builds.
+
+Migrating a host:
+
+- Nothing changes for a host that offers no bridges: its welcome names
+  none, and every UI's bridge calls reject as `unoffered` in the frame.
+- To offer bridges, add `bridges` to the handlers, check each call in the
+  host's own request context as hosting's "Named bridges" says, document
+  them beside the host's own calls, and answer `hosttest.Bridges`.
+- A host that pinned the reference bundle's digest or `ui/bridge.js`'s
+  sha256 in a test takes the new ones from `hosttest.BundleFiles()`.
+- A host that switches over `BridgeError.code` meets one more code,
+  `unoffered`.
+
+Migrating a plugin:
+
+- Nothing changes. To use a host's bridge, call
+  `host.bridge(name).call(op, args)` and handle `unoffered` for a host
+  that doesn't offer it.
+
 ## v0.5.2
 
 ### js: the worker takes a page over once the host answered
