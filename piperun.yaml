@@ -1,0 +1,245 @@
+# gofmt, go vet, golangci-lint, the tests and the WebAssembly build of all
+# three modules, and the lint, tests, browser tests and build of the browser
+# client in js/, on every push to main and on every release tag v<version>,
+# with the result on the commit. A Go module needs no publishing: the tags
+# are the releases. Once a tag's checks pass, the browser client,
+# @sideways-works/prx, goes to GitHub Packages at that version and its npm
+# pack tarball to the tag's GitHub release, the same bytes in both.
+version: 2
+images:
+  golang:
+    ref: golang:1.27.4
+    digest: sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf
+  node:
+    ref: node:26.13.1
+    digest: sha256:e18c3ccdf7d71619990b0e85639f506e2028a95410999cab24cc373cbd10e0ac
+  playwright:
+    ref: mcr.microsoft.com/playwright:v1.63.0-noble
+    digest: sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+caches:
+  go: {}
+  npm: {}
+secrets:
+  # write:packages, sealed for the repository with --writing: only a
+  # trusted build gets it, never a pull request's
+  packages-write: {from: sealed, key: github-packages-write, writes: true}
+  # attaches the tarball to the tag's release: minted for the build,
+  # revoked when it ends
+  github-release: {from: github-app, permissions: {contents: write}, writes: true}
+
+pipelines:
+  main:
+    triggers:
+      push: {uses: github, with: {event: commit, branches: [main]}}
+      manual: {uses: manual, with: {branch: main}}
+    notify:
+      - status: {}
+    # the checks, the same for main and for a tag
+    jobs:
+      check: &check
+        on: [push, manual]
+        timeout: 45m
+        steps:
+          - uses: git
+          - name: go
+            image: golang
+            caches: {go: /cache}
+            env: {GOFLAGS: -trimpath, GOCACHE: /cache/go-build, GOMODCACHE: /cache/gomod, GOLANGCI_LINT_CACHE: /cache/golangci-lint}
+            shell: |
+              # golangci-lint at the version .tool-versions names, checked by its sum
+              gcl=/cache/golangci-lint-2.14.0
+              if [ ! -x "$gcl" ]; then
+                tmp=$(mktemp -d)
+                curl -fsSL -o "$tmp/gcl.tar.gz" https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz
+                echo "ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab  $tmp/gcl.tar.gz" | sha256sum -c -
+                tar -xzf "$tmp/gcl.tar.gz" -C "$tmp"
+                mv "$tmp/golangci-lint-2.14.0-linux-amd64/golangci-lint" "$gcl"
+              fi
+
+              unformatted=$(gofmt -l .)
+              [ -z "$unformatted" ] || { echo "not gofmt'd: $unformatted" >&2; exit 1; }
+
+              for m in . lint plugmanifest; do
+                echo "== $m"
+                (cd "$m" && go vet ./... && "$gcl" run ./... && go test ./...)
+              done
+
+              echo "== the browser's build"
+              GOOS=js GOARCH=wasm go build ./...
+              GOOS=js GOARCH=wasm go build -o "$(mktemp -d)/conformance.wasm" ./hosttest/cmd/prx-conformance
+      js: &js
+        on: [push, manual]
+        timeout: 30m
+        steps:
+          - uses: git
+          # Biome, tsc, the tests and the build
+          - name: js
+            image: node
+            caches: {npm: /cache}
+            env: {npm_config_cache: /cache/npm}
+            shell: |
+              cd js
+              npm ci --no-audit --no-fund
+              npm run -s lint
+              npm test
+              npm run -s build
+      browser: &browser
+        on: [push, manual]
+        timeout: 45m
+        steps:
+          - uses: git
+          # The bridge in a sandboxed frame on another origin in Chromium,
+          # Firefox and WebKit, in the image that holds the browsers of the
+          # Playwright version js/package.json pins; it also builds the editor
+          # example, checks its manifest lists the bundle it builds, and frames
+          # it as a page's element.
+          - name: browsers
+            image: playwright
+            caches: {npm: /cache}
+            env: {npm_config_cache: /cache/npm}
+            shell: |
+              cd js
+              npm ci --no-audit --no-fund
+              npm run -s test:browser
+
+  release:
+    triggers:
+      tags: {uses: github, with: {event: tag, tags: ["v*"]}}
+      # a run by hand names the tagged commit: piperun run prx release --commit <sha>
+      manual: {uses: manual}
+    notify:
+      - status: {}
+    jobs:
+      check: {<<: *check, on: [tags, manual]}
+      js: {<<: *js, on: [tags, manual]}
+      browser: {<<: *browser, on: [tags, manual]}
+      # The tarball, built with no token, and the tag it is of.
+      pack:
+        after: [check, js, browser]
+        timeout: 20m
+        steps:
+          - uses: git
+          - name: pack
+            image: node
+            caches: {npm: /cache}
+            env: {npm_config_cache: /cache/npm}
+            outputs: {pack: pack}
+            shell: |
+              mkdir -p pack
+              cd js
+              name=$(node -p 'require("./package.json").name')
+              version=$(node -p 'require("./package.json").version')
+              registry=$(node -p 'require("./package.json").publishConfig?.registry')
+              [ "$name" = @sideways-works/prx ] && [ "$registry" = https://npm.pkg.github.com ] ||
+                { echo "package.json doesn't publish @sideways-works/prx to npm.pkg.github.com" >&2; exit 1; }
+              git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | grep -q "^$(git rev-parse HEAD)\s" ||
+                { echo "the tag v$version, which package.json's version names, isn't at this commit" >&2; exit 1; }
+
+              npm ci --no-audit --no-fund
+              npm run -s build
+              npm pack --ignore-scripts --pack-destination ../pack
+              echo "v$version" > ../pack/tag
+              ls -l ../pack
+      # No checkout: the steps that hold a token run no code from the
+      # repository, only the tarball.
+      publish:
+        after: [pack]
+        inputs:
+          pack: {artifact: pack/pack}
+        timeout: 20m
+        steps:
+          # A version already out is not published again; the release then
+          # gets the registry's own tarball.
+          - name: npm
+            image: node
+            secrets: {NODE_AUTH_TOKEN: packages-write}
+            outputs: {release: release}
+            rerun: safe
+            shell: |
+              mkdir -p release
+              tag=$(cat pack/tag); version=${tag#v}
+              file=sideways-works-prx-$version.tgz
+              [ -f "pack/$file" ] || { echo "the pack job left no $file" >&2; exit 1; }
+              packed=$(tar -xzOf "pack/$file" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); p.name + "@" + p.version')
+              [ "$packed" = "@sideways-works/prx@$version" ] || { echo "$file holds $packed" >&2; exit 1; }
+
+              npmrc=$(mktemp)
+              printf '%s\n' '@sideways-works:registry=https://npm.pkg.github.com' \
+                '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$npmrc"
+              export npm_config_cache=$(mktemp -d)
+
+              if [ "$(npm view "@sideways-works/prx@$version" version --userconfig "$npmrc" 2>/dev/null)" = "$version" ]; then
+                echo "@sideways-works/prx $version is already published; the release gets the registry's tarball"
+                npm pack "@sideways-works/prx@$version" --ignore-scripts --userconfig "$npmrc" --pack-destination release
+              else
+                # ./ makes npm read the path as a file, not as a GitHub user/repo
+                npm publish "./pack/$file" --ignore-scripts --userconfig "$npmrc"
+                echo "published @sideways-works/prx $version"
+                cp "pack/$file" release/
+              fi
+              ls -l release
+          # Creates the tag's release if there is none and attaches the
+          # tarball; a rerun finds it there.
+          - name: github release
+            image: node
+            secrets: {GITHUB_TOKEN: github-release}
+            rerun: safe
+            env: {REPOSITORY: sideways-works/prx, PACKAGE: "@sideways-works/prx", PREFIX: sideways-works-prx}
+            run:
+              - node
+              - --input-type=module
+              - -e
+              - |
+                import { createHash } from "node:crypto";
+                import { readFileSync } from "node:fs";
+
+                const token = process.env.GITHUB_TOKEN ?? "";
+                delete process.env.GITHUB_TOKEN;
+                if (!token) throw new Error("GITHUB_TOKEN is empty");
+
+                const repo = process.env.REPOSITORY;
+                const tag = readFileSync("pack/tag", "utf8").trim();
+                const version = tag.replace(/^v/, "");
+                const file = `${process.env.PREFIX}-${version}.tgz`;
+                const body = readFileSync(`release/${file}`);
+                const digest = `sha256:${createHash("sha256").update(body).digest("hex")}`;
+                const integrity = `sha512-${createHash("sha512").update(body).digest("base64")}`;
+
+                const github = (url, init = {}) =>
+                  fetch(url.startsWith("https:") ? url : `https://api.github.com/repos/${repo}${url}`, {
+                    ...init,
+                    headers: {
+                      accept: "application/vnd.github+json",
+                      authorization: `Bearer ${token}`,
+                      "x-github-api-version": "2022-11-28",
+                      ...init.headers,
+                    },
+                  });
+                const json = async (res) => {
+                  if (!res.ok) throw new Error(`GitHub answered ${res.status}: ${await res.text()}`);
+                  return res.json();
+                };
+
+                let res = await github(`/releases/tags/${tag}`);
+                if (res.status === 404) {
+                  res = await github("/releases", {
+                    method: "POST",
+                    body: JSON.stringify({ tag_name: tag, name: tag, body: `${process.env.PACKAGE} ${version}`, make_latest: "legacy" }),
+                  });
+                  // another run made it meanwhile
+                  if (res.status === 422) res = await github(`/releases/tags/${tag}`);
+                }
+                const release = await json(res);
+
+                const there = release.assets.find((a) => a.name === file);
+                if (there) {
+                  if (there.digest === digest) {
+                    console.log(`${there.browser_download_url} is already attached\n${integrity}`);
+                    process.exit(0);
+                  }
+                  throw new Error(`${tag} already has a ${file} that differs from this one (${there.digest ?? `${there.size} bytes`}); left as it is`);
+                }
+
+                const upload = `${release.upload_url.replace(/\{.*\}$/, "")}?name=${encodeURIComponent(file)}`;
+                const asset = await json(await github(upload, { method: "POST", headers: { "content-type": "application/gzip" }, body }));
+                console.log(`attached ${asset.browser_download_url}\n${integrity}`);
